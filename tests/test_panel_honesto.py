@@ -170,3 +170,20 @@ def test_python_fijado_a_una_version_que_instala():
     """
     assert (RAIZ / ".python-version").read_text(encoding="utf-8").strip() == "3.12"
     assert "3.14" in (RAIZ / "requirements.txt").read_text(encoding="utf-8")
+
+
+def test_los_ficheros_de_construccion_son_ascii():
+    """
+    Un despliegue fallo despues de anadir comentarios a requirements.txt con un punto medio (·).
+    En Windows pip lo lee sin problema; leido como ASCII estricto -lo que pasa en un entorno de
+    construccion sin UTF-8- revienta. Lo que lee la construccion no lleva nada fuera de ASCII.
+    """
+    # Solo lo que lee pip. El Dockerfile lleva tildes y lineas de caja desde el 12-sep y construye
+    # sin problema: Docker lee UTF-8. Meterlo aqui daria un fallo que no existe.
+    for nombre in ("requirements.txt", "requirements-dev.txt", ".python-version"):
+        ruta = RAIZ / nombre
+        if ruta.exists():
+            try:
+                ruta.read_bytes().decode("ascii")
+            except UnicodeDecodeError as e:
+                raise AssertionError("%s lleva un caracter no-ASCII en la posicion %d" % (nombre, e.start))
