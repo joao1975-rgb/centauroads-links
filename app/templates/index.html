@@ -12,6 +12,9 @@
             --purple-dark: #6B3580;
             --purple-light: #A667BD;
             --orange: #F79131;
+            /* Naranja de los degradados con texto blanco: >= 4.5:1 en todo el tramo
+               desde --purple (el #F79131 daba 2.3:1). */
+            --orange-ink: #B85A0C;
             --bg: #0F0E13;
             --text: #EEEDF2;
         }
@@ -26,12 +29,14 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            overflow: hidden;
+            padding: 1.5rem 0;
             position: relative;
         }
 
+        /* Fijos: no amplian el area de desplazamiento, asi el body puede hacer
+           scroll cuando la tarjeta no cabe (movil horizontal, teclado abierto). */
         .glow {
-            position: absolute;
+            position: fixed;
             border-radius: 50%;
             filter: blur(140px);
             opacity: 0.45;
@@ -114,7 +119,7 @@
             align-items: center;
             justify-content: center;
             gap: 10px;
-            background: linear-gradient(135deg, var(--purple), var(--orange));
+            background: linear-gradient(135deg, var(--purple), var(--orange-ink));
             color: white;
             text-decoration: none;
             font-size: 1.05rem;
@@ -312,7 +317,7 @@
                 <span onclick="togglePwd('saNew2', this)" style="position:absolute; right:12px; top:12px; cursor:pointer;" title="Ver Clave">👁️</span>
             </div>
             
-            <button class="btn-primary" onclick="changeAdminPass()" id="btnSaChange" style="background: linear-gradient(135deg, #FFB366 0%, #F79131 100%);">Actualizar Clave</button>
+            <button class="btn-primary" onclick="changeAdminPass()" id="btnSaChange">Actualizar Clave</button>
         </div>
     </div>
 
@@ -324,6 +329,27 @@
             document.getElementById('saPass').value = '';
             document.getElementById('saNew').value = '';
             document.getElementById('saNew2').value = '';
+        }
+
+        // Los modales se cierran tambien con Escape y pulsando fuera de la tarjeta.
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') closeModals();
+        });
+        document.querySelectorAll('.modal-overlay').forEach(overlay => {
+            overlay.addEventListener('click', e => {
+                if (e.target === overlay) closeModals();
+            });
+        });
+
+        function togglePwd(id, icon) {
+            const input = document.getElementById(id);
+            if (input.type === 'password') {
+                input.type = 'text';
+                icon.innerText = '🙈';
+            } else {
+                input.type = 'password';
+                icon.innerText = '👁️';
+            }
         }
 
         async function authSuperAdmin() {
@@ -341,18 +367,7 @@
                 const data = await res.json();
                 
                 if (res.ok) {
-                    document.getElementById('mod        function togglePwd(id, icon) {
-            const input = document.getElementById(id);
-            if (input.type === 'password') {
-                input.type = 'text';
-                icon.innerText = '🙈';
-            } else {
-                input.type = 'password';
-                icon.innerText = '👁️';
-            }
-        }
-
-alLogin').style.display = 'none';
+                    document.getElementById('modalLogin').style.display = 'none';
                     document.getElementById('saCurrent').value = data.current_password;
                     document.getElementById('modalChange').style.display = 'flex';
                 } else {

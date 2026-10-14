@@ -14,6 +14,9 @@
             --orange: #F79131;
             --orange-dark: #E07A1A;
             --orange-light: #FFB366;
+            /* Naranja de los degradados con texto blanco: >= 4.5:1 en todo el tramo
+               desde --purple (el #F79131 daba 2.3:1). */
+            --orange-ink: #B85A0C;
             --bg: #0F0E13;
             --bg-card: #1A1921;
             --bg-hover: #232130;
@@ -36,7 +39,7 @@
 
         /* ── HEADER ── */
         .header {
-            background: linear-gradient(135deg, var(--purple-dark) 0%, var(--purple) 50%, var(--orange) 100%);
+            background: linear-gradient(135deg, var(--purple-dark) 0%, var(--purple) 50%, var(--orange-ink) 100%);
             padding: 1.25rem 2rem;
             display: flex;
             align-items: center;
@@ -52,7 +55,7 @@
         .header h1 span { font-weight: 400; opacity: 0.8; }
         .header-badge {
             font-size: 0.75rem;
-            background: rgba(255,255,255,0.18);
+            background: rgba(0,0,0,0.2);
             padding: 0.3rem 0.75rem;
             border-radius: 20px;
             backdrop-filter: blur(4px);
@@ -174,7 +177,7 @@
         }
 
         .btn-create {
-            background: linear-gradient(135deg, var(--purple), var(--orange));
+            background: linear-gradient(135deg, var(--purple), var(--orange-ink));
             color: white;
             border: none;
             padding: 0.65rem 2rem;
@@ -335,7 +338,7 @@
             z-index: 999;
         }
         .toast.show { transform: translateY(0); opacity: 1; }
-        .toast.success { background: #059669; }
+        .toast.success { background: #047857; }
         .toast.error { background: #DC2626; }
 
         /* ── EMPTY STATE ── */
@@ -945,9 +948,9 @@ function esc(str) {
     &nbsp;&nbsp;|&nbsp;&nbsp;
     🏆 Clics: ${data.total_clicks} 
     &nbsp;&nbsp;|&nbsp;&nbsp;
-    <span style="color:#fff; background:#2980b9; padding:2px 8px; border-radius:12px; font-size:0.9em; font-weight:bold;">👤 Únicos: ${data.unique_clicks}</span>
+    <span style="color:#fff; background:#2471A3; padding:2px 8px; border-radius:12px; font-size:0.9em; font-weight:bold;">👤 Únicos: ${data.unique_clicks}</span>
     &nbsp;&nbsp;|&nbsp;&nbsp;
-    <span style="color:#fff; background:#e67e22; padding:2px 8px; border-radius:12px; font-size:0.9em; font-weight:bold;">🔥 Tasa de CTR: ${parseFloat(data.ctr).toFixed(1)}%</span>
+    <span style="color:#fff; background:var(--orange-ink); padding:2px 8px; border-radius:12px; font-size:0.9em; font-weight:bold;">🔥 Tasa de CTR: ${parseFloat(data.ctr).toFixed(1)}%</span>
 `;
                 const tbody = document.querySelector('#statsTable tbody');
                 tbody.innerHTML = '';
