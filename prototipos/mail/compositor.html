@@ -50,7 +50,9 @@
   .btn.primary:hover { background:var(--orange-d); }
 
   /* ── Cuerpo ── */
-  main { flex:1; display:grid; grid-template-columns:380px 1fr; min-height:0; }
+  /* minmax(0,1fr) y no 1fr: una columna 1fr no encoge por debajo de su contenido, y el .frame de
+     640 px ensanchaba la pagina (1064 px en una ventana de 1024; 684 en un movil de 375). */
+  main { flex:1; display:grid; grid-template-columns:380px minmax(0,1fr); min-height:0; }
   aside { border-right:1px solid var(--border); overflow-y:auto; background:var(--bg); }
   .grp { padding:14px 16px 6px; }
   .grp h2 { font:600 11px/1 var(--mono); letter-spacing:.16em; color:var(--faint); text-transform:uppercase; margin:0 0 10px; }
@@ -214,11 +216,14 @@
   .toast { position:fixed; left:50%; bottom:22px; transform:translate(-50%,20px); background:var(--card); border:1px solid var(--ok); color:var(--text); padding:9px 16px; border-radius:8px; font-size:13px; opacity:0; transition:.2s; pointer-events:none; }
   .toast.show { opacity:1; transform:translate(-50%,0); }
 
-  @media (max-width:900px) { main { grid-template-columns:1fr; } aside { max-height:45vh; border-right:0; border-bottom:1px solid var(--border); } }
+  @media (max-width:900px) { main { grid-template-columns:minmax(0,1fr); } aside { max-height:45vh; border-right:0; border-bottom:1px solid var(--border); } }
   /* En pantallas estrechas la pagina se desplaza y la barra de plantillas se parte en filas:
      antes medía 746 px fijos y E-H quedaban fuera, sin forma de tocarlas (auditoria 2026-10-03). */
   #tpl { flex-wrap:wrap; }
   @media (max-width:900px) { html, body { height:auto; } body { overflow:auto; } main { min-height:92vh; } }
+  /* En un movil de 375 la cabecera, el menu, los botones de copiar y la barra de la vista previa
+     no cabian en una fila y empujaban la pagina hacia la derecha (revision 2026-10-14). */
+  @media (max-width:900px) { .brand, .menu, .acts, .stage-top { flex-wrap:wrap; } }
   @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
 </head>
@@ -1296,7 +1301,7 @@
     p4.appendChild(inputEl('bloques.entrega.cta', 'Texto del botón', 'text'));
     p4.appendChild(inputEl('bloques.entrega.cierre', 'Despedida (antes de la firma)', 'textarea'));
     p4.appendChild(el('p', 'fld-l',
-      'Los servicios que la acompañan se eligen en «Espacios que la acompañan», más abajo.'));
+      'Los servicios que la acompañan se eligen en «Espacios que la acompañan», justo después de este paso.'));
 
     // Las dos secciones que se pueden añadir. El interruptor es de la entrega; los textos son los
     // MISMOS que usan los correos de catálogo, a propósito: así «para cotizar necesitamos» existe
@@ -1333,6 +1338,7 @@
 
     // 05 - Llevartela
     const p5 = pasoEl('05', 'Llevártela', false);
+    p5.id = 'paso-05';
     p5.appendChild(el('p', 'fld-l',
       'El envío es manual: esta herramienta no manda correos. Copia, pega en Gmail y envía tú.'));
     const fila5 = el('div', 'fila-bt');
@@ -1958,12 +1964,14 @@
       filas.map((w, i) => [w, i]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1])
         .forEach(x => g.appendChild(x[0]));
       g.appendChild(anadirAMedidaEl());
-      p.appendChild(g);
       // El saludo se edita en «Para quién», junto al contacto; aquí queda la firma.
       const gb = el('div', 'grp'); gb.appendChild(el('h2', null, 'Firma'));
       BLOQUES.filter(d => d.k === 'firma')
         .forEach(d => gb.appendChild(blockEl(d)));
-      p.appendChild(gb);
+      // Antes del paso 05: es lo que se copia. Puestos después, quien seguía los números
+      // copiaba sin haber revisado los espacios ni la firma (revision 2026-10-14).
+      const p5 = p.querySelector('#paso-05');
+      p.insertBefore(g, p5); p.insertBefore(gb, p5);
       return;
     }
     p.appendChild(buildPerfil());
@@ -2108,10 +2116,15 @@
     let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
     sel.removeAllRanges(); d.remove(); return ok;
   }
+  // A-G no llevan contacto: sin destinatario el saludo sale sin nombre ('Hola:'). Se copia igual,
+  // pero se dice, para que no se envie asi sin querer. H usa el nombre del contacto elegido.
+  const sinNombre = () => st.plantilla !== 'H' && !String(st.destinatario || '').trim();
+  const ojoNombre = ' Ojo: no hay destinatario, el saludo sale sin nombre.';
   $('#copyGmail').addEventListener('click', async () => {
     if (faltaEnlaceH() || faltaGuardarH()) return;
     const full = M.render(prod()); const body = (full.match(/<body[^>]*>([\s\S]*)<\/body>/) || [0, full])[1];
-    toast((await copyRich(body, M.renderText(prod()))) ? 'Copiado: pega en un correo nuevo de Gmail (Ctrl+V)' : 'No se pudo copiar: el navegador bloqueó el portapapeles');
+    if (!(await copyRich(body, M.renderText(prod())))) { toast('No se pudo copiar: el navegador bloqueó el portapapeles'); return; }
+    toast('Copiado: pega en un correo nuevo de Gmail (Ctrl+V).' + (sinNombre() ? ojoNombre : ''), sinNombre() ? 6000 : undefined);
   });
   $('#copyHtml').addEventListener('click', async () => {
     if (faltaEnlaceH() || faltaGuardarH()) return;
@@ -2124,7 +2137,7 @@
   $('#copyWaImg').addEventListener('click', copiaImagenWa);
   $('#copyText').addEventListener('click', async () => {
     if (faltaEnlaceH() || faltaGuardarH()) return;
-    try { await navigator.clipboard.writeText(M.renderText(prod())); toast('Versión en texto plano copiada'); } catch (e) { toast('No se pudo copiar el texto'); }
+    try { await navigator.clipboard.writeText(M.renderText(prod())); toast('Versión en texto plano copiada.' + (sinNombre() ? ojoNombre : ''), sinNombre() ? 6000 : undefined); } catch (e) { toast('No se pudo copiar el texto'); }
   });
   $('#vDesk').addEventListener('click', () => { $('#stage').classList.remove('mobile'); $('#vDesk').setAttribute('aria-pressed', 'true'); $('#vMob').setAttribute('aria-pressed', 'false'); });
   $('#vMob').addEventListener('click', () => { $('#stage').classList.add('mobile'); $('#vDesk').setAttribute('aria-pressed', 'false'); $('#vMob').setAttribute('aria-pressed', 'true'); });

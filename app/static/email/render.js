@@ -373,7 +373,8 @@
       precios: 'no',
       asunto: 'Centauro ADS · Disponibilidad de espacios publicitarios Phygital + DOOH + Digital',
       preheader: 'Vallas, pantallas LED, tótems y publicidad móvil disponibles hoy, con presentación en línea de cada uno.',
-      destinatario: 'Sr. Cesar Garcia',
+      // Vacio: un nombre de ejemplo acababa en el correo de otra persona si nadie lo cambiaba.
+      destinatario: '',
       // De donde salen las imagenes. 'img' es la carpeta de trabajo local; la copia
       // publicada en /static/email/ inyecta window.ASSET_BASE='.' para que resuelvan
       // al lado del propio fichero. En Node no hay window y se queda en 'img'.
@@ -382,7 +383,7 @@
       token: '',
       bloques: {
         hero: { on: true, img: 'svc_led_hero.jpg', imgPortada: 'cover_led.jpg', anim: 'hero.gif', alt: 'Pantalla LED de Chacao (Edificio Valmy) con piezas en rotación' },
-        saludo: { on: true, texto: 'Hola, buenas noches, {destinatario}:' },
+        saludo: { on: true, texto: 'Hola, {destinatario}:' },
         intro: { on: true, texto: 'Gracias por tu interés en Centauro ADS. Te comparto las soluciones de publicidad exterior que tenemos disponibles hoy; cada una lleva su presentación en línea.' },
         titulo: { on: true, texto: 'Soluciones disponibles', sub: 'Centauro ADS · Phygital + DOOH + Digital' },
         servicios: { on: true },
@@ -582,7 +583,9 @@
   // textos de la Entrega, pero se resuelve aqui para que haya UN sitio donde se rellenan los
   // huecos y no dos que se separen con el tiempo.
   const fill = (s, st) => String(s || '')
-    .replace(/\{destinatario\}/g, st.destinatario || '')
+    // Sin destinatario se va tambien la coma o el espacio de delante: 'Hola, {destinatario}:'
+    // queda 'Hola:' y no 'Hola, :'.
+    .replace(st.destinatario ? /\{destinatario\}/g : /,?[ \t]*\{destinatario\}/g, st.destinatario || '')
     // Sin empresa elegida el hueco NO se queda vacio: 'para : los espacios' es una frase rota,
     // y se ve en la vista previa antes de elegir contacto. Con el respaldo, la plantilla en
     // seco se lee igual que antes de que el campo existiera.
@@ -1108,6 +1111,10 @@
     dispoTexto: 'LED Chacao: 3 slots libres en octubre.', slotsLed: '3 SLOTS',
     cierreTexto: 'Cerramos programación de Q1 el 15 de noviembre.', botonTexto: 'Solicitar disponibilidad Q1',
   };
+  // El destinatario de ejemplo y el saludo con hora fija de A-D (2026-10-14). Mismo criterio: solo
+  // se cambian si la sesion guardada conserva exactamente el valor de serie.
+  const DESTINATARIO_ANTES = 'Sr. Cesar Garcia';
+  const SALUDO_ANTES = 'Hola, buenas noches, {destinatario}:';
 
   function normaliza(st) {
     const base = defaultState();
@@ -1186,6 +1193,8 @@
       });
     });
     if (st.bloques.cta && CUERPO_CTA_ANTES.indexOf(st.bloques.cta.cuerpo) >= 0) st.bloques.cta.cuerpo = base.bloques.cta.cuerpo;
+    if (st.destinatario === DESTINATARIO_ANTES) st.destinatario = base.destinatario;
+    if (st.bloques.saludo && st.bloques.saludo.texto === SALUDO_ANTES) st.bloques.saludo.texto = base.bloques.saludo.texto;
     if (st.bloques.asesor) Object.keys(ASESOR_ANTES).forEach(function (k) {
       if (st.bloques.asesor[k] === ASESOR_ANTES[k]) st.bloques.asesor[k] = base.bloques.asesor[k];
     });
