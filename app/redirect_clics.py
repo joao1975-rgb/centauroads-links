@@ -6,6 +6,7 @@ contacto y la marca de robot) y encolarlo hacia el Hub lo hace un único hilo es
 falla o la cola se llena, la persona ya llegó a su destino y la falla se cuenta (la ve el Hub en el latido).
 """
 
+import ipaddress
 import logging
 import queue
 import re
@@ -17,6 +18,7 @@ from datetime import datetime, timezone
 from sqlalchemy import update
 
 from . import hub_salida, models, robots
+from .auth.intentos import direccion
 from .database import SessionLocal
 
 log = logging.getLogger("centaurads.clics")
@@ -39,7 +41,7 @@ h1{font-size:24px;margin:12px 0 6px}a{color:#F79131}</style></head><body><main>
 
 def token_valido(valor) -> bool:
     """Solo códigos opacos (FR-021): nunca un correo, un teléfono ni texto libre."""
-    return bool(valor) and bool(_TOKEN.match(str(valor)))
+    return bool(valor) and bool(_TOKEN.fullmatch(str(valor)))  # fullmatch: «$» aceptaría un salto de línea final
 
 
 def fallas_escritura() -> int:
@@ -67,9 +69,12 @@ def datos_del_clic(request, link_id: int) -> dict | None:
 
 
 def ip_de(request) -> str:
-    ip = request.headers.get("X-Forwarded-For")
-    ip = ip.split(",")[0].strip() if ip else request.headers.get("X-Real-IP")
-    return ip or (request.client.host if request.client else "unknown")
+    """La ÚLTIMA dirección de X-Forwarded-For (la añade nuestro proxy; las de delante las escribe quien llama y
+    servirían para saltarse los límites), y solo si es una IP de verdad: nunca texto libre hacia el Hub."""
+    try:
+        return str(ipaddress.ip_address(direccion(request)))
+    except ValueError:
+        return request.client.host if request.client else "unknown"
 
 
 def _datos(request, link_id: int) -> dict:

@@ -18,7 +18,7 @@ def precios_aprobados():
         version_id = version.id
     finally:
         db.close()
-    r = cliente("admin").post(f"/api/magnets/versiones/{version_id}/aprobar")
+    r = cliente("admin").post(f"/api/magnets/versiones/{version_id}/aprobar", json={})
     assert r.status_code == 200, r.text
     yield
     db = SessionLocal()

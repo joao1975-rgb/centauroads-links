@@ -61,7 +61,7 @@ def test_correo_con_imagenes_absolutas_y_firma():
     aprobar_todo(cliente("admin"), mat)
     r = cliente("comercial").get(f"/api/magnets/materiales/{mat['clave']}/correo")
     assert r.status_code == 200
-    assert 'src="http://testserver/static/email/logo_h_black.png"' in r.text and "fonts.googleapis" not in r.text
+    assert 'src="https://links.centauroads.com/static/email/logo_h_black.png"' in r.text and "fonts.googleapis" not in r.text
     assert 'width="600"' in r.text and "Visibilidad que conecta" in r.text
 
 

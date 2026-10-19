@@ -25,7 +25,7 @@ def test_la_cotizacion_no_cambia_tras_tres_cambios_de_precio():
     for precio in ("2.000", "3.000", "4.000"):
         v = admin.post(f"/api/magnets/bloques/{mat['precios']['clave']}/versiones",
                        json={"contenido": {**PRECIOS, "items": [{"formato": "Pantalla X", "desde": precio}]}}).json()
-        assert admin.post(f"/api/magnets/versiones/{v['id']}/aprobar").status_code == 200
+        assert admin.post(f"/api/magnets/versiones/{v['id']}/aprobar", json={}).status_code == 200
     pagina = cliente().get(url).text
     assert "1.000" in pagina and "4.000" not in pagina and "vigente hasta el" in pagina
     assert "4.000" in cliente().get(f"/m/{mat['slug']}").text

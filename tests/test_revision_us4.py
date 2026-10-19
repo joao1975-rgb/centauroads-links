@@ -101,3 +101,17 @@ def test_un_4xx_del_hub_se_descarta(monkeypatch):
 
     hub_salida.enviar_pendientes(SessionLocal, rechaza)
     assert hub_salida.enviar_pendientes(SessionLocal, lambda r, b: None) == 0  # descartado: no se reenvía
+
+
+def test_ip_de_toma_la_ultima_direccion_y_solo_si_es_ip():
+    from types import SimpleNamespace
+
+    def peticion(xff):
+        return SimpleNamespace(headers={"x-forwarded-for": xff}, client=SimpleNamespace(host="172.18.0.2"))
+
+    assert redirect_clics.ip_de(peticion("1.1.1.1, 190.2.2.2")) == "190.2.2.2"
+    assert redirect_clics.ip_de(peticion("<script>" + "x" * 5000)) == "172.18.0.2"
+
+
+def test_token_con_salto_de_linea_no_es_valido():
+    assert redirect_clics.token_valido("abcdefgh") and not redirect_clics.token_valido("abcdefgh\n")

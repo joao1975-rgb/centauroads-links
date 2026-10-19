@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from ...database import get_db
 from ... import models
+from ...redirect_clics import ip_de
 from . import almacen
 
 log = logging.getLogger("centaurads.entregas")
@@ -159,10 +160,7 @@ def previa(slug: str, request: Request, db: Session = Depends(get_db)):
     # disparaba el aviso de interés por algo que hizo quien envía-, así que el robot no cuenta.
     if not _es_robot(request.headers.get("user-agent", "")):
         try:
-            ip = request.headers.get("X-Forwarded-For")
-            ip = ip.split(",")[0].strip() if ip else (
-                request.headers.get("X-Real-IP")
-                or (request.client.host if request.client else "unknown"))
+            ip = ip_de(request)  # la última de X-Forwarded-For, validada: la primera la escribe quien llama
             db.add(models.Click(
                 link_id=enlace.id, ip=ip,
                 user_agent=request.headers.get("user-agent", ""),

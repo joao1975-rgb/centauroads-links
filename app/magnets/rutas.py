@@ -18,7 +18,7 @@ from functools import lru_cache
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
@@ -33,6 +33,8 @@ from .modelos import Aprobacion, Bloque, BloqueVersion, Cotizacion, Material, Ma
 log = logging.getLogger("centaurads.magnets")
 router = APIRouter()
 PANTALLA = "/panel/magnets"
+# Dirección pública fija: el enlace de la tarjeta y las imágenes del correo no dependen del Host que mande quien llama.
+URL_PUBLICA = (os.getenv("URL_PUBLICA", "").strip() or "https://links.centauroads.com").rstrip("/")
 LIMITE = robots.Rafagas(limite=60)
 CARACAS = timezone(timedelta(hours=-4))
 _TOKEN_COTIZACION = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
@@ -42,7 +44,16 @@ _PANEL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 
 def _sin_cache(respuesta):
     respuesta.headers["Cache-Control"] = "no-store"
+    respuesta.headers["X-Robots-Tag"] = "noindex"
+    respuesta.headers["Referrer-Policy"] = "no-referrer"  # /c/{token} lleva el token en la ruta
     return respuesta
+
+
+def solo_json(request: Request) -> None:
+    """Contra CSRF desde otro subdominio: un POST sin Content-Type JSON es una petición «simple» que el navegador
+    envía con la cookie sin preguntar; con JSON exige preflight y el CORS lo corta. El panel siempre lo envía."""
+    if not request.headers.get("content-type", "").lower().startswith("application/json"):
+        raise HTTPException(status_code=415, detail="Se espera Content-Type: application/json")
 
 
 def _neutra(estado: int = 404):
@@ -107,7 +118,7 @@ def material_publico(slug: str, request: Request, formato: str = "web", db: Sess
     formato = "tarjeta" if formato == "tarjeta" else "web"
     _registrar_vista(db, request, material, publicada, formato)
     if formato == "tarjeta":
-        enlace = f"{request.url.netloc}/m/{slug}"
+        enlace = URL_PUBLICA.split("://", 1)[-1] + f"/m/{slug}"
         png = _png(publicada.id, material.titulo, json.dumps(datos, ensure_ascii=False), enlace)
         return _sin_cache(Response(png, media_type="image/png"))
     return _sin_cache(HTMLResponse(motor.render(material.titulo, datos)))
@@ -117,7 +128,7 @@ def material_publico(slug: str, request: Request, formato: str = "web", db: Sess
 def cotizacion_publica(token: str, request: Request, db: Session = Depends(get_db)):
     if LIMITE.es_rafaga(("c", redirect_clics.ip_de(request))):
         return _neutra(429)
-    cot = db.query(Cotizacion).filter(Cotizacion.token == token).first() if _TOKEN_COTIZACION.match(token) else None
+    cot = db.query(Cotizacion).filter(Cotizacion.token == token).first() if _TOKEN_COTIZACION.fullmatch(token) else None
     if cot is None:
         return _neutra()
     hasta = _utc(cot.vigente_hasta)
@@ -138,7 +149,7 @@ class NuevaCotizacion(BaseModel):
     vigente_hasta: date
 
 
-@router.post("/api/magnets/bloques/{clave}/versiones", status_code=201)
+@router.post("/api/magnets/bloques/{clave}/versiones", status_code=201, dependencies=[Depends(solo_json)])
 def crear_version(clave: str, cuerpo: NuevaVersion, db: Session = Depends(get_db),
                   quien: models.PanelUser = Depends(usuario_actual)):
     def hacer():
@@ -153,10 +164,11 @@ def ver_control(version_id: int, db: Session = Depends(get_db), _: models.PanelU
     v = db.get(BloqueVersion, version_id)
     if v is None:
         return JSONResponse(status_code=404, content={"detail": "Versión no encontrada"})
-    return {"reglas_incumplidas": aprobacion.control_de_bloque(db, v, db.get(Bloque, v.bloque_id))}
+    reglas = aprobacion.control_de_bloque(db, v, db.get(Bloque, v.bloque_id))
+    return _sin_cache(JSONResponse({"reglas_incumplidas": reglas}))
 
 
-@router.post("/api/magnets/versiones/{version_id}/aprobar")
+@router.post("/api/magnets/versiones/{version_id}/aprobar", dependencies=[Depends(solo_json)])
 def aprobar(version_id: int, db: Session = Depends(get_db), quien: models.PanelUser = Depends(solo_admin)):
     def hacer():
         resultado = aprobacion.aprobar(db, version_id, quien.email)
@@ -168,7 +180,7 @@ def aprobar(version_id: int, db: Session = Depends(get_db), quien: models.PanelU
     return respuesta
 
 
-@router.post("/api/magnets/versiones/{version_id}/rechazar")
+@router.post("/api/magnets/versiones/{version_id}/rechazar", dependencies=[Depends(solo_json)])
 def rechazar(version_id: int, db: Session = Depends(get_db), quien: models.PanelUser = Depends(solo_admin)):
     def hacer():
         aprobacion.rechazar(db, version_id, quien.email)
@@ -177,7 +189,7 @@ def rechazar(version_id: int, db: Session = Depends(get_db), quien: models.Panel
     return _con_errores(hacer)
 
 
-@router.post("/api/magnets/materiales/{clave}/cotizaciones", status_code=201)
+@router.post("/api/magnets/materiales/{clave}/cotizaciones", status_code=201, dependencies=[Depends(solo_json)])
 def emitir(clave: str, cuerpo: NuevaCotizacion, db: Session = Depends(get_db),
            quien: models.PanelUser = Depends(usuario_actual)):
     if cuerpo.contacto_token is not None and not redirect_clics.token_valido(cuerpo.contacto_token):
@@ -212,8 +224,7 @@ def correo(clave: str, request: Request, db: Session = Depends(get_db), _: model
     publicada = motor.ultima(db, material, solo_aprobada=True) if material else None
     if publicada is None:
         return JSONResponse(status_code=404, content={"detail": "Sin versión aprobada"})
-    html = motor.render(material.titulo, motor.bloques_de(db, publicada.composicion), base=str(request.base_url),
-                        correo=True)
+    html = motor.render(material.titulo, motor.bloques_de(db, publicada.composicion), base=URL_PUBLICA, correo=True)
     return _sin_cache(HTMLResponse(html))
 
 
@@ -236,7 +247,7 @@ def estado(db: Session = Depends(get_db), _: models.PanelUser = Depends(solo_adm
             {"version": v.version, "estado": v.estado, "motivo": v.motivo,
              "bloques": [f"{d['clave']} v{d['version']} ({d['estado']})" for d in motor.bloques_de(db, v.composicion)]}
             for v in versiones]})
-    return {"bloques": bloques, "materiales": materiales}
+    return _sin_cache(JSONResponse({"bloques": bloques, "materiales": materiales}))
 
 
 @router.get(PANTALLA)

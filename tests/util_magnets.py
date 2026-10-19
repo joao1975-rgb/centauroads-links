@@ -59,7 +59,7 @@ def material_propio(portada=None, precios=None) -> dict:
 
 def aprobar_todo(c, mat: dict) -> None:
     for nombre in ("portada", "precios"):
-        r = c.post(f"/api/magnets/versiones/{mat[nombre]['version_id']}/aprobar")
+        r = c.post(f"/api/magnets/versiones/{mat[nombre]['version_id']}/aprobar", json={})
         assert r.status_code == 200, r.text
 
 

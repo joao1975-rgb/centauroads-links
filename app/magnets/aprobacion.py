@@ -110,6 +110,15 @@ def control_de_bloque(db, version: BloqueVersion, bloque: Bloque) -> list[dict]:
     return motor.revisar(db, motor.render(bloque.clave, datos), datos)
 
 
+def _decidir(db, version: BloqueVersion, estado: str) -> None:
+    """Cambia el estado solo si sigue en borrador: dos decisiones a la vez no pueden pasar las dos."""
+    hechas = (db.query(BloqueVersion).filter(BloqueVersion.id == version.id, BloqueVersion.estado == "borrador")
+              .update({"estado": estado}, synchronize_session=False))
+    if hechas != 1:
+        raise Rechazo(409, "Otra persona decidió esa versión a la vez; recarga")
+    version.estado = estado
+
+
 def _ultima_por_material(db) -> list[tuple[Material, MaterialVersion]]:
     return [(m, v) for m in db.query(Material).order_by(Material.id).all() if (v := motor.ultima(db, m))]
 
@@ -121,6 +130,10 @@ def aprobar(db, version_id: int, quien: str) -> dict:
     if version.estado != "borrador":
         raise Rechazo(409, f"Esa versión ya está {version.estado}")
     bloque = db.get(Bloque, version.bloque_id)
+    posterior = (db.query(BloqueVersion.version).filter(BloqueVersion.bloque_id == bloque.id,
+                 BloqueVersion.estado == "aprobada", BloqueVersion.version > version.version).first())
+    if posterior:  # aprobarla pisaría una versión más nueva y dejaría dos precios distintos publicados
+        raise Rechazo(409, f"Ya está aprobada la versión {posterior[0]}, más nueva: crea una versión nueva en su lugar")
     reglas = control_de_bloque(db, version, bloque)
     if reglas:
         raise ControlFallido(reglas)
@@ -139,7 +152,7 @@ def aprobar(db, version_id: int, quien: str) -> dict:
                 raise ControlFallido([{**f, "material": material.clave} for f in fallas])
         cambios.append((material, actual, composicion, publicable))
 
-    version.estado = "aprobada"
+    _decidir(db, version, "aprobada")
     db.add(Aprobacion(objeto="bloque_version", objeto_id=version.id, aprobado_por=quien,
                       control_marca={"reglas_incumplidas": [], "revisado": "bloque"}))
     resultado = []
@@ -166,7 +179,7 @@ def rechazar(db, version_id: int, quien: str) -> None:
         raise Rechazo(404, "Versión no encontrada")
     if version.estado != "borrador":
         raise Rechazo(409, f"Esa versión ya está {version.estado}")
-    version.estado = "rechazada"
+    _decidir(db, version, "rechazada")
     db.add(Aprobacion(objeto="bloque_version", objeto_id=version.id, aprobado_por=quien,
                       control_marca={"decision": "rechazada"}))
 
