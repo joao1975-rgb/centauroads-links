@@ -1,0 +1,8 @@
+[
+  {"clave": "tarifario-express", "titulo": "Tarifario express", "slug_fijo": "tarifario",
+   "bloques": ["tarifario_portada", "precios_referencia", "tarifario_cierre"]},
+  {"clave": "diagnostico-phygital", "titulo": "Diagnóstico Phygital", "slug_fijo": "diagnostico",
+   "bloques": ["diagnostico_portada", "diagnostico_que_revisamos", "diagnostico_que_recibes", "diagnostico_cierre"]},
+  {"clave": "kit-agencia", "titulo": "Kit Agencia", "slug_fijo": "kit-agencia",
+   "bloques": ["kit_portada", "kit_especificaciones", "precios_referencia", "kit_como_trabajamos", "kit_cierre"]}
+]

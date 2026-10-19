@@ -80,6 +80,8 @@ from .auth.equipo import router as router_equipo  # noqa: E402
 from .mails.entregas import router as router_entregas  # noqa: E402
 from .mails.catalogo import router as router_catalogo  # noqa: E402
 from .hub_revision import router as router_hub_revision  # noqa: E402
+from .magnets import router as router_magnets  # noqa: E402
+from .magnets.semilla import siembra as siembra_magnets  # noqa: E402
 from .mails.catalogo.siembra import siembra as siembra_catalogo  # noqa: E402
 
 app.include_router(router_auth)
@@ -87,6 +89,7 @@ app.include_router(router_equipo)
 app.include_router(router_entregas)
 app.include_router(router_catalogo)
 app.include_router(router_hub_revision)
+app.include_router(router_magnets)
 hub_salida.iniciar_si_configurado(SessionLocal)
 
 # Primero se entra, luego se usa la herramienta. El compositor es un fichero estatico y se
@@ -124,6 +127,8 @@ with SessionLocal() as _db:
     asegura_bootstrap(_db)
     # El catalogo de lineas (003) nace igual que el de serie, y solo con la base vacia.
     siembra_catalogo(_db)
+    # Los tres lead magnets (spec 002, US5) nacen en borrador: nada se publica sin aprobación.
+    siembra_magnets(_db)
 
 # ---------------------------------------------------------------------------
 # Autenticación de administración

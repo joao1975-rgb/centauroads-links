@@ -1,0 +1,136 @@
+[
+  {
+    "clave": "precios_referencia",
+    "tipo": "precios",
+    "contenido": {
+      "titulo": "Precios desde, por mes",
+      "fondo": "claro",
+      "texto": "Precios de referencia por pantalla. La propuesta final depende de las fechas, la duración y la disponibilidad.",
+      "items": [
+        {"linea": "led", "formato": "Pantalla LED Chacao", "detalle": "Av. Francisco de Miranda", "desde": "1.500", "unidad": "$/mes"},
+        {"linea": "mercedes", "formato": "Pantalla LED Las Mercedes", "detalle": "Av. Paseo Enrique Erazo", "desde": "1.200", "unidad": "$/mes"},
+        {"linea": "totem", "formato": "Tótem digital San Ignacio", "detalle": "C.C. San Ignacio", "desde": "300", "unidad": "$/mes"},
+        {"linea": "rider", "formato": "Rider Clon (motos)", "detalle": "Caracas, San Antonio y Valencia", "desde": "1.500", "unidad": "$/mes"},
+        {"linea": "vallas", "formato": "Vallas (OOH)", "detalle": "Caracas y nivel nacional", "desde": "", "nota": "según ubicación"}
+      ],
+      "vigencia": "desde el 6 de octubre de 2026 y hasta nuevo aviso",
+      "fuente": "Tarifario de Centauro ADS aprobado por la dirección el 6 de octubre de 2026"
+    }
+  },
+  {
+    "clave": "tarifario_portada",
+    "tipo": "portada",
+    "contenido": {
+      "antetitulo": "Tarifario express",
+      "titulo": "Precios de referencia de nuestras pantallas",
+      "subtitulo": "Publicidad exterior digital en Caracas y a nivel nacional, con precios «desde» por mes.",
+      "fondo": "oscuro"
+    }
+  },
+  {
+    "clave": "tarifario_cierre",
+    "tipo": "cierre",
+    "contenido": {
+      "titulo": "¿Armamos tu propuesta?",
+      "texto": "Cuéntanos qué quieres comunicar, en qué zona y en qué fechas, y te enviamos una propuesta con disponibilidad real.",
+      "cta_texto": "Visita centauroads.com",
+      "cta_url": "https://centauroads.com",
+      "fondo": "morado"
+    }
+  },
+  {
+    "clave": "diagnostico_portada",
+    "tipo": "portada",
+    "contenido": {
+      "antetitulo": "Diagnóstico Phygital",
+      "titulo": "¿Tu publicidad en la calle conversa con tu mundo digital?",
+      "subtitulo": "Una revisión rápida para saber si tu campaña en pantallas puede medirse y convertir en tus canales digitales.",
+      "fondo": "oscuro"
+    }
+  },
+  {
+    "clave": "diagnostico_que_revisamos",
+    "tipo": "seccion",
+    "contenido": {
+      "titulo": "Qué revisamos",
+      "fondo": "claro",
+      "puntos": [
+        "Si tu pieza en pantalla invita a una acción concreta: visitar, escribir o escanear.",
+        "Si tu campaña tiene un enlace o un código QR propio para saber quién responde.",
+        "Si tu perfil y tu página reciben a quien llega desde la calle con el mismo mensaje.",
+        "Si las zonas y los horarios elegidos coinciden con dónde está tu público.",
+        "Si puedes volver a impactar en digital a quien ya vio tu anuncio en la calle."
+      ]
+    }
+  },
+  {
+    "clave": "diagnostico_que_recibes",
+    "tipo": "seccion",
+    "contenido": {
+      "titulo": "Qué recibes",
+      "fondo": "oscuro",
+      "texto": "Un diagnóstico por escrito con recomendaciones concretas para tu marca y una simulación de tu anuncio en una de nuestras pantallas."
+    }
+  },
+  {
+    "clave": "diagnostico_cierre",
+    "tipo": "cierre",
+    "contenido": {
+      "titulo": "Pide tu diagnóstico",
+      "texto": "Solo necesitamos el nombre de tu marca y qué quieres lograr con tu próxima campaña.",
+      "cta_texto": "Visita centauroads.com",
+      "cta_url": "https://centauroads.com",
+      "fondo": "morado"
+    }
+  },
+  {
+    "clave": "kit_portada",
+    "tipo": "portada",
+    "contenido": {
+      "antetitulo": "Kit Agencia",
+      "titulo": "Todo para proponer Centauro a tus clientes",
+      "subtitulo": "Especificaciones por pantalla, precios de referencia y cómo trabajamos con agencias.",
+      "fondo": "oscuro"
+    }
+  },
+  {
+    "clave": "kit_especificaciones",
+    "tipo": "seccion",
+    "contenido": {
+      "titulo": "Especificaciones por pantalla",
+      "fondo": "claro",
+      "puntos": [
+        "Pantalla LED Chacao · Av. Francisco de Miranda · 1024 × 2048 px",
+        "Pantalla LED Las Mercedes · Av. Paseo Enrique Erazo · 1920 × 1200 px · horizontal, 24 horas",
+        "Tótem digital · C.C. San Ignacio · 1440 × 2560 px",
+        "Rider Clon · motos con caja de luz LED · 0,42 × 0,59 m",
+        "Vallas (OOH) · Caracas y nivel nacional · medida según ubicación"
+      ],
+      "texto": "Medidas tomadas de la ficha técnica del catálogo de Centauro ADS."
+    }
+  },
+  {
+    "clave": "kit_como_trabajamos",
+    "tipo": "seccion",
+    "contenido": {
+      "titulo": "Cómo trabajamos con agencias",
+      "fondo": "oscuro",
+      "puntos": [
+        "Propuesta con tu marca o en blanco, lista para reenviar a tu cliente.",
+        "Disponibilidad confirmada por fechas antes de cerrar.",
+        "Tarifa para agencias: la conversamos según el volumen de tu cartera."
+      ]
+    }
+  },
+  {
+    "clave": "kit_cierre",
+    "tipo": "cierre",
+    "contenido": {
+      "titulo": "Hablemos de tu próximo cliente",
+      "texto": "Cuéntanos la marca, la zona y las fechas, y te preparamos la propuesta.",
+      "cta_texto": "Visita centauroads.com",
+      "cta_url": "https://centauroads.com",
+      "fondo": "morado"
+    }
+  }
+]

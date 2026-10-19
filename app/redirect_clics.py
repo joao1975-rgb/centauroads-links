@@ -66,11 +66,14 @@ def datos_del_clic(request, link_id: int) -> dict | None:
         return None
 
 
-def _datos(request, link_id: int) -> dict:
+def ip_de(request) -> str:
     ip = request.headers.get("X-Forwarded-For")
     ip = ip.split(",")[0].strip() if ip else request.headers.get("X-Real-IP")
-    if not ip:
-        ip = request.client.host if request.client else "unknown"
+    return ip or (request.client.host if request.client else "unknown")
+
+
+def _datos(request, link_id: int) -> dict:
+    ip = ip_de(request)
     ua = request.headers.get("user-agent", "")
     token = request.query_params.get("c")
     return {

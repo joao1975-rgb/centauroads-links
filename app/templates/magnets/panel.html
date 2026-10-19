@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lead magnets · Centauro ADS</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#14111A; color:#EEEDF2;
+         font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  .caja { max-width:920px; margin:0 auto; padding:28px 16px 64px; }
+  .marca { font-size:11px; font-weight:800; letter-spacing:.24em; text-transform:uppercase; color:#B98FC7; }
+  h1 { font-size:28px; line-height:1.2; letter-spacing:-.02em; margin:14px 0 6px; }
+  h2 { font-size:18px; margin:32px 0 12px; color:#B98FC7; }
+  p.sub { color:#9A93A6; margin:0 0 20px; font-size:14px; }
+  .tarjeta { border:1px solid #2E2838; border-radius:10px; padding:18px; margin:0 0 14px; background:#1A1622; }
+  .tarjeta h3 { margin:0 0 4px; font-size:16px; }
+  .meta { color:#9A93A6; font-size:13px; }
+  .version { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:8px 0; border-top:1px solid #2E2838; }
+  .chip { font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; border-radius:99px; padding:2px 10px; }
+  .chip.borrador { background:#3A2A12; color:#F79131; }
+  .chip.aprobada { background:#1E3326; color:#8BD7A4; }
+  .chip.rechazada { background:#3A1E22; color:#FF8A80; }
+  textarea { width:100%; min-height:180px; font:13px/1.5 ui-monospace,Consolas,monospace; background:#14111A;
+             color:#EEEDF2; border:1px solid #2E2838; border-radius:8px; padding:10px; }
+  input { font:inherit; background:#14111A; color:#EEEDF2; border:1px solid #2E2838; border-radius:8px; padding:7px 10px; }
+  button { font:inherit; font-weight:700; border:0; border-radius:8px; padding:7px 14px; cursor:pointer;
+           background:#2E2838; color:#EEEDF2; }
+  button.principal { background:#85439A; color:#fff; }
+  button:focus-visible, a:focus-visible { outline:2px solid #F79131; outline-offset:2px; }
+  button:disabled { opacity:.5; cursor:default; }
+  a { color:#F79131; }
+  .enlaces { display:flex; gap:14px; flex-wrap:wrap; margin:8px 0; font-size:14px; }
+  .reglas { margin:8px 0 0; padding-left:18px; color:#FF8A80; font-size:14px; }
+  .ok { color:#8BD7A4; font-size:14px; }
+  details summary { cursor:pointer; color:#B98FC7; font-size:14px; margin-top:8px; }
+  .fila { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+  .estado { color:#9A93A6; font-size:14px; }
+  .error { color:#FF8A80; }
+</style></head>
+<body><main class="caja">
+  <div class="marca">Centauro ADS · Lead magnets</div>
+  <h1>Materiales y aprobación</h1>
+  <p class="sub">Nada se publica sin tu aprobación. Al aprobar, el sistema revisa la marca (colores, contraste, logo,
+     tipografía, firma, marcadores, vigencia y fuente, prueba social y frases que condicionen a seguir la cuenta) y,
+     si pasa, los materiales que usan ese bloque se actualizan solos. Cada decisión queda con tu usuario.</p>
+  <p id="estado" class="estado" role="status">Cargando…</p>
+  <h2>Materiales</h2><div id="materiales"></div>
+  <h2>Bloques</h2><div id="bloques"></div>
+</main>
+<script>
+const $estado = document.getElementById('estado');
+function el(tag, clase, texto) {
+  const n = document.createElement(tag);
+  if (clase) n.className = clase;
+  if (texto !== undefined) n.textContent = texto;
+  return n;
+}
+function enlace(texto, href) { const a = el('a', '', texto); a.href = href; a.target = '_blank'; a.rel = 'noopener'; return a; }
+function aviso(texto, error) { $estado.textContent = texto; $estado.className = error ? 'estado error' : 'estado'; }
+
+async function llamar(metodo, url, cuerpo) {
+  const r = await fetch(url, { method: metodo, headers: { 'Content-Type': 'application/json' },
+                               body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+  const datos = await r.json().catch(() => ({}));
+  return { ok: r.ok, estado: r.status, datos };
+}
+
+function listaReglas(reglas) {
+  if (!reglas.length) return el('p', 'ok', 'Control de marca: todo en orden.');
+  const ul = el('ul', 'reglas');
+  for (const x of reglas) ul.appendChild(el('li', '', (x.material ? x.material + ' · ' : '') + x.regla + ': ' + x.detalle));
+  return ul;
+}
+
+function material(m) {
+  const t = el('div', 'tarjeta');
+  t.appendChild(el('h3', '', m.titulo));
+  const publicada = m.versiones.find((v) => v.estado === 'aprobada');
+  t.appendChild(el('div', 'meta', publicada ? 'Publicada: versión ' + publicada.version : 'Aún sin versión publicada'));
+  const e = el('div', 'enlaces');
+  e.appendChild(enlace('Vista previa', '/api/magnets/materiales/' + m.clave + '/vista-previa'));
+  e.appendChild(enlace('Enlace fijo /m/' + m.slug_fijo, '/m/' + m.slug_fijo));
+  e.appendChild(enlace('Tarjeta PNG', '/m/' + m.slug_fijo + '?formato=tarjeta'));
+  e.appendChild(enlace('Correo', '/api/magnets/materiales/' + m.clave + '/correo'));
+  t.appendChild(e);
+  const det = el('details'); det.appendChild(el('summary', '', 'Historial'));
+  for (const v of m.versiones) {
+    det.appendChild(el('div', 'meta', 'v' + v.version + ' · ' + v.estado + ' · ' + v.motivo + ' · ' + v.bloques.join(', ')));
+  }
+  t.appendChild(det);
+  const fila = el('div', 'fila');
+  const fecha = el('input'); fecha.type = 'date'; fecha.setAttribute('aria-label', 'Vigente hasta');
+  const token = el('input'); token.placeholder = 'Código de contacto (opcional)'; token.setAttribute('aria-label', 'Código de contacto');
+  const boton = el('button', '', 'Emitir cotización');
+  const salida = el('span', 'meta');
+  boton.onclick = async () => {
+    boton.disabled = true;
+    const r = await llamar('POST', '/api/magnets/materiales/' + m.clave + '/cotizaciones',
+                           { vigente_hasta: fecha.value, contacto_token: token.value.trim() || null });
+    boton.disabled = false;
+    salida.textContent = '';
+    if (r.ok) salida.appendChild(enlace(location.origin + r.datos.url, r.datos.url));
+    else salida.textContent = 'No se pudo: ' + (r.datos.detail ? JSON.stringify(r.datos.detail) : r.estado);
+  };
+  fila.append(fecha, token, boton, salida);
+  t.appendChild(fila);
+  return t;
+}
+
+function bloque(b) {
+  const t = el('div', 'tarjeta');
+  t.appendChild(el('h3', '', b.clave));
+  t.appendChild(el('div', 'meta', 'Tipo: ' + b.tipo));
+  for (const v of b.versiones) {
+    const fila = el('div', 'version');
+    fila.appendChild(el('span', 'chip ' + v.estado, v.estado));
+    fila.appendChild(el('span', '', 'v' + v.version + ' · ' + v.autor + (v.decision ? ' · decidió ' + v.decision[0] : '')));
+    const resultado = el('div');
+    if (v.estado === 'borrador') {
+      const revisar = el('button', '', 'Revisar marca');
+      const aprobar = el('button', 'principal', 'Aprobar');
+      const rechazar = el('button', '', 'Rechazar');
+      revisar.onclick = async () => {
+        const r = await llamar('GET', '/api/magnets/versiones/' + v.id + '/control');
+        resultado.replaceChildren(r.ok ? listaReglas(r.datos.reglas_incumplidas) : el('p', 'error', 'Error ' + r.estado));
+      };
+      aprobar.onclick = async () => {
+        aprobar.disabled = true;
+        const r = await llamar('POST', '/api/magnets/versiones/' + v.id + '/aprobar');
+        if (r.estado === 422) { resultado.replaceChildren(listaReglas(r.datos.reglas_incumplidas)); aprobar.disabled = false; return; }
+        if (!r.ok) { aviso('No se pudo aprobar: ' + (r.datos.detail || r.estado), true); aprobar.disabled = false; return; }
+        aviso('Aprobada. Materiales actualizados: ' + (r.datos.materiales.map((x) => x.material + ' v' + x.version + ' (' + x.estado + ')').join(', ') || 'ninguno'));
+        cargar();
+      };
+      rechazar.onclick = async () => {
+        const r = await llamar('POST', '/api/magnets/versiones/' + v.id + '/rechazar');
+        if (r.ok) cargar(); else aviso('No se pudo rechazar: ' + (r.datos.detail || r.estado), true);
+      };
+      fila.append(revisar, aprobar, rechazar);
+    }
+    t.appendChild(fila);
+    t.appendChild(resultado);
+  }
+  const det = el('details'); det.appendChild(el('summary', '', 'Crear una versión nueva'));
+  const area = el('textarea'); area.setAttribute('aria-label', 'Contenido de la versión nueva');
+  area.value = JSON.stringify(b.versiones.length ? b.versiones[0].contenido : {}, null, 2);
+  const guardar = el('button', 'principal', 'Guardar como borrador');
+  guardar.onclick = async () => {
+    let contenido;
+    try { contenido = JSON.parse(area.value); } catch (e) { aviso('El contenido no es JSON válido.', true); return; }
+    const r = await llamar('POST', '/api/magnets/bloques/' + b.clave + '/versiones', { contenido });
+    if (r.ok) { aviso('Borrador v' + r.datos.version + ' guardado. Revísalo y apruébalo.'); cargar(); }
+    else aviso('No se guardó: ' + (r.datos.detail ? JSON.stringify(r.datos.detail) : r.estado), true);
+  };
+  det.append(area, guardar);
+  t.appendChild(det);
+  return t;
+}
+
+async function cargar() {
+  let r;
+  try { r = await llamar('GET', '/api/magnets'); } catch (e) { aviso('Sin conexión.', true); return; }
+  if (!r.ok) { aviso('No se pudo cargar (' + r.estado + ').', true); return; }
+  document.getElementById('materiales').replaceChildren(...r.datos.materiales.map(material));
+  document.getElementById('bloques').replaceChildren(...r.datos.bloques.map(bloque));
+  if ($estado.textContent === 'Cargando…') aviso('');
+}
+cargar();
+</script>
+</body></html>

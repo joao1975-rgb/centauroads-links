@@ -24,6 +24,7 @@ from sqlalchemy.engine import Engine
 
 from .database import Base
 from . import models  # noqa: F401  — registra los modelos en Base.metadata
+from .magnets import modelos as _magnets  # noqa: F401  — tablas del motor de lead magnets (spec 002, US5)
 
 log = logging.getLogger("centaurads.migracion")
 
@@ -101,6 +102,13 @@ def migrar(engine: Engine) -> dict:
             con.execute(text("UPDATE links SET version_vigente = 1 WHERE id = :l"), {"l": link_id})
         if sin_version:
             hecho["columnas"].append(f"links.version_vigente (versión 1 para {len(sin_version)} enlaces)")
+
+    # 2c) Spec 002 (FR-026, SC-008): una cotización emitida no cambia nunca, tampoco por error del código.
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as con:
+            con.execute(text(
+                "CREATE TRIGGER IF NOT EXISTS magnet_cotizaciones_inmutables BEFORE UPDATE ON magnet_cotizaciones "
+                "BEGIN SELECT RAISE(ABORT, 'una cotización emitida no se modifica'); END"))
 
     # 3) Índices sobre las columnas recién añadidas.
     inspector = inspect(engine)

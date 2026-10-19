@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from ... import models
 from ...auth.dependencias import solo_admin, usuario_actual
 from ...database import get_db
+from ...magnets.motor import precios_vigentes
 from . import fotos
 
 router = APIRouter()
@@ -94,23 +95,24 @@ class FamiliaCambios(BaseModel):
 
 # --- Forma de salida -----------------------------------------------------------------------------
 
-def _ficha(l: models.LineaNegocio):
+def _ficha(l: models.LineaNegocio, precios: Optional[dict] = None):
     # Hay ficha si al menos ubicación, medidas o tráfico tienen valor (data-model.md).
     if not (l.ficha_ubic or l.ficha_medida or l.ficha_trafico):
         return None
-    return {"ubic": l.ficha_ubic, "medida": l.ficha_medida, "trafico": l.ficha_trafico,
-            "desde": l.ficha_desde}
+    # Spec 002 (R9): el precio «desde» sale del bloque precios_referencia aprobado, si cubre la línea.
+    desde = (precios or {}).get(l.id, l.ficha_desde)
+    return {"ubic": l.ficha_ubic, "medida": l.ficha_medida, "trafico": l.ficha_trafico, "desde": desde}
 
 
-def _para_motor(l: models.LineaNegocio) -> dict:
+def _para_motor(l: models.LineaNegocio, precios: Optional[dict] = None) -> dict:
     return {"id": l.id, "nombre": l.nombre, "eyebrow": l.eyebrow, "cta": l.cta,
             "cobertura": l.cobertura, "nota": l.nota, "slug": l.slug, "canva": l.canva,
             "img": l.img, "alt": l.alt, "cover": l.cover, "altCover": l.alt_cover,
-            "ficha": _ficha(l), "familia": l.familia_id or "", "plantillas": l.plantillas}
+            "ficha": _ficha(l, precios), "familia": l.familia_id or "", "plantillas": l.plantillas}
 
 
-def _para_panel(l: models.LineaNegocio) -> dict:
-    d = _para_motor(l)
+def _para_panel(l: models.LineaNegocio, precios: Optional[dict] = None) -> dict:
+    d = _para_motor(l, precios)
     d.update({"activa": bool(l.activa), "orden": l.orden, "actualizado_por": l.actualizado_por,
               "actualizado_en": l.actualizado_en.isoformat() if l.actualizado_en else None})
     return d
@@ -133,7 +135,8 @@ def _lineas(db: Session, solo_activas: bool):
 
 def catalogo_activo(db: Session) -> dict:
     """El catálogo vigente, en la forma de `ponCatalogo()`."""
-    return {"lineas": [_para_motor(l) for l in _lineas(db, True)], "familias": _familias(db)}
+    precios = precios_vigentes(db)
+    return {"lineas": [_para_motor(l, precios) for l in _lineas(db, True)], "familias": _familias(db)}
 
 
 # --- Validación ----------------------------------------------------------------------------------
@@ -201,6 +204,10 @@ def _valida(cambios: dict, db: Session, propia: Optional[str] = None) -> dict:
     if "plantillas" in cambios:
         datos["plantillas"] = _plantillas(cambios["plantillas"], cambios.get("confirmarSinPlantillas", False))
     datos.update(_ficha_valida(cambios.get("ficha") or {}))
+    precios = precios_vigentes(db)
+    if "ficha_desde" in datos and propia in precios and datos["ficha_desde"] != precios[propia]:
+        raise HTTPException(status_code=409, detail="El precio de esta línea sale del bloque «precios de referencia»: "
+                                                    "cámbialo en Lead magnets (/panel/magnets) y apruébalo allí.")
     return datos
 
 
@@ -233,7 +240,8 @@ def catalogo(db: Session = Depends(get_db), _: models.PanelUser = Depends(usuari
 
 @router.get("/api/panel/lineas")
 def lista(db: Session = Depends(get_db), _: models.PanelUser = Depends(solo_admin)):
-    return {"lineas": [_para_panel(l) for l in _lineas(db, False)], "familias": _familias(db)}
+    precios = precios_vigentes(db)
+    return {"lineas": [_para_panel(l, precios) for l in _lineas(db, False)], "familias": _familias(db)}
 
 
 @router.post("/api/panel/lineas", status_code=201)
