@@ -138,6 +138,7 @@ Se definen en `.env` (local) o en EasyPanel (producción). Ninguna es un dato de
 | `PANEL_BOOTSTRAP` | Para el primer acceso | Correos separados por comas que entran como administradores. Sin nadie en la lista, **no entra nadie**. Es idempotente y no reactiva bajas |
 | `HUB_URL` | Solo para la revisión de uniones | Dirección interna del Leads Hub (spec 002), p. ej. `http://hub:8000`. Sin ella, `/panel/revision` responde 503 y el resto del panel funciona igual |
 | `HUB_TOKEN_PANEL` | Solo para la revisión de uniones | Llave del panel ante el Hub. La genera el script de despliegue en el servidor; nunca se escribe en archivos |
+| `HUB_TOKEN_ACORTADOR` | Para enviar los clics al Hub | Llave del acortador ante el Leads Hub (spec 002). Con `HUB_URL`, un hilo envía cada minuto los clics pendientes y el latido; sin ella, los clics se guardan y quedan en cola |
 | `SUPERADMIN_USER` / `SUPERADMIN_PASS` | Para el primer acceso | Credencial de arranque: pone la primera contraseña a alguien de la lista y cambia la clave del acortador. Sin ellas esas rutas responden 503. No es un usuario del panel |
 | `ADMIN_KEY` | No | Clave del acortador (cabecera `X-Admin-Key`). Si falta, se genera una y se guarda en `data/admin.key` (nunca se escribe en el log) |
 | `GOOGLE_CLIENT_ID` | No | Activa «Entrar con Google». Sin ella solo se entra con contraseña y el botón no se muestra |

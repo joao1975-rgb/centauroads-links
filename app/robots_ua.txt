@@ -1,0 +1,25 @@
+# Fragmentos de User-Agent de robots y previsualizadores (spec 002, FR-019). Sin mayúsculas. Ampliable.
+bot
+crawler
+spider
+facebookexternalhit
+facebookcatalog
+whatsapp
+telegram
+slack
+twitter
+linkedin
+discord
+skypeuripreview
+pinterest
+embedly
+quora link preview
+curl
+wget
+python-requests
+python-urllib
+httpclient
+okhttp
+go-http-client
+headless
+preview

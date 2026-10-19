@@ -3,7 +3,7 @@ CentauroADS Links — Acortador de URLs corporativo
 Proyecto standalone para Easypanel / DigitalOcean
 """
 
-from fastapi import FastAPI, Request, Depends, HTTPException, Form, Query, Header
+from fastapi import FastAPI, Request, Depends, HTTPException, Form, Query, Header, BackgroundTasks
 from fastapi.responses import RedirectResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -20,6 +20,7 @@ from .database import engine, get_db, Base, SessionLocal
 from . import models, schemas
 from .migracion import migrar
 from .auth import superadmin
+from . import hub_salida, redirect_clics, versiones
 
 # ---------------------------------------------------------------------------
 # Crear tablas y poner el esquema al día
@@ -85,6 +86,7 @@ app.include_router(router_equipo)
 app.include_router(router_entregas)
 app.include_router(router_catalogo)
 app.include_router(router_hub_revision)
+hub_salida.iniciar_si_configurado(SessionLocal)
 
 # Primero se entra, luego se usa la herramienta. El compositor es un fichero estatico y se
 # abria sin preguntar quien eras: solo al pulsar algo que hablaba con el servidor salia
@@ -223,7 +225,8 @@ async def list_links(
     _auth: None = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    links = db.query(models.Link).order_by(models.Link.created_at.desc()).all()
+    links = (db.query(models.Link).filter(models.Link.dado_de_baja_en.is_(None))
+             .order_by(models.Link.created_at.desc()).all())
     return links
 
 
@@ -267,6 +270,8 @@ async def create_link(
         category=payload.category,
     )
     db.add(link)
+    db.flush()
+    versiones.nueva(db, link, str(payload.target_url), "admin")
     db.commit()
     db.refresh(link)
     return link
@@ -283,8 +288,8 @@ async def update_link(
     if not link:
         raise HTTPException(status_code=404, detail="Enlace no encontrado")
 
-    if payload.target_url is not None:
-        link.target_url = str(payload.target_url)
+    if payload.target_url is not None and str(payload.target_url) != link.target_url:
+        versiones.nueva(db, link, str(payload.target_url), "admin")  # cada cambio de destino es una versión
     if payload.name is not None:
         link.name = payload.name
     if payload.description is not None:
@@ -306,14 +311,47 @@ async def delete_link(
     db: Session = Depends(get_db),
 ):
     link = db.query(models.Link).filter(models.Link.id == link_id).first()
+    if not link or link.dado_de_baja_en is not None:
+        raise HTTPException(status_code=404, detail="Enlace no encontrado")
+    # Spec 002 (FR-020): baja lógica. El QR impreso ve una página neutra y la historia (clics, versiones) se conserva.
+    versiones.dar_de_baja(link)
+    db.commit()
+    return {"detail": "Enlace dado de baja", "id": link_id}
+
+
+class NuevaVersion(BaseModel):
+    target_url: str
+
+
+@app.post("/api/links/{link_id}/versiones")
+async def crear_version(link_id: int, payload: NuevaVersion, _auth: None = Depends(require_admin),
+                        db: Session = Depends(get_db)):
+    link = db.query(models.Link).filter(models.Link.id == link_id).first()
     if not link:
         raise HTTPException(status_code=404, detail="Enlace no encontrado")
-
-    # Borrar clics asociados
-    db.query(models.Click).filter(models.Click.link_id == link_id).delete()
-    db.delete(link)
+    destino = payload.target_url.strip()
+    if not destino.startswith(("https://", "http://")):
+        raise HTTPException(status_code=422, detail="El destino debe ser una URL http(s)")
+    version = versiones.nueva(db, link, destino, "admin")
     db.commit()
-    return {"detail": "Enlace eliminado", "id": link_id}
+    return {"link_id": link_id, "version": version.version, "target_url": destino}
+
+
+@app.get("/api/links/{link_id}/versiones")
+async def ver_versiones(link_id: int, _auth: None = Depends(require_admin), db: Session = Depends(get_db)):
+    if not db.query(models.Link).filter(models.Link.id == link_id).first():
+        raise HTTPException(status_code=404, detail="Enlace no encontrado")
+    return versiones.historial(db, link_id)
+
+
+@app.post("/api/links/{link_id}/baja")
+async def dar_de_baja(link_id: int, _auth: None = Depends(require_admin), db: Session = Depends(get_db)):
+    link = db.query(models.Link).filter(models.Link.id == link_id).first()
+    if not link:
+        raise HTTPException(status_code=404, detail="Enlace no encontrado")
+    versiones.dar_de_baja(link)
+    db.commit()
+    return {"detail": "Enlace dado de baja", "id": link_id}
 
 
 @app.get("/api/links/{link_id}/stats", response_model=schemas.LinkStats)
@@ -391,39 +429,18 @@ async def index_page(request: Request):
 # REDIRECT PÚBLICO — Catch-all (DEBE ser la ÚLTIMA ruta)
 # ---------------------------------------------------------------------------
 @app.get("/{slug}", response_class=RedirectResponse)
-async def redirect_to_target(slug: str, request: Request, db: Session = Depends(get_db)):
-    """Redirige un slug corto a la URL destino (Canva, etc.)"""
+async def redirect_to_target(slug: str, request: Request, tareas: BackgroundTasks, db: Session = Depends(get_db)):
+    """Redirige un slug corto a su destino vigente (spec 002, A1).
 
-    link = db.query(models.Link).filter(
-        models.Link.slug == slug,
-        models.Link.is_active == True
-    ).first()
-
+    El destino se resuelve con UNA lectura y la respuesta sale; el clic se guarda en segundo plano, así un fallo
+    al escribir nunca deja a nadie sin llegar (FR-018). Un enlace dado de baja muestra una página neutra.
+    """
+    link = db.query(models.Link).filter(models.Link.slug == slug).first()
     if not link:
         raise HTTPException(status_code=404, detail="Enlace no encontrado")
-
-    # Registrar clic
-    # Extraer la IP real a traves del proxy Traefik o usar la Conexion Directa
-    real_ip = request.headers.get("X-Forwarded-For")
-    if real_ip:
-        real_ip = real_ip.split(",")[0].strip()
-    else:
-        real_ip = request.headers.get("X-Real-IP")
-    if not real_ip:
-        real_ip = request.client.host if request.client else "unknown"
-
-    click = models.Click(
-        link_id=link.id,
-        ip=real_ip,
-        user_agent=request.headers.get("user-agent", ""),
-        referer=request.headers.get("referer", ""),
-    )
-    db.add(click)
-
-    # Actualizar contador
-    link.click_count += 1
-    link.last_clicked_at = datetime.now(timezone.utc)
-    db.commit()
-
-    # Devolver redirect bruto 307 en lugar de puente intersticial para evitar bloqueos en Google Ads
-    return RedirectResponse(url=link.target_url, status_code=307)
+    if not link.is_active or link.dado_de_baja_en is not None:
+        return HTMLResponse(redirect_clics.PAGINA_NEUTRA)
+    destino, version = link.target_url, link.version_vigente or 1
+    tareas.add_task(redirect_clics.registrar, link.id, link.slug, version, redirect_clics.datos_del_clic(request, link.id))
+    # Redirect bruto 307 en lugar de puente intersticial para evitar bloqueos en Google Ads
+    return RedirectResponse(url=destino, status_code=307)

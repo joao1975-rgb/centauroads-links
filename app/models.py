@@ -28,6 +28,9 @@ class Link(Base):
     click_count = Column(Integer, default=0)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     last_clicked_at = Column(DateTime, nullable=True)
+    # Spec 002 (US4): versión de destino que se sirve hoy y baja lógica (el QR impreso ve una página neutra).
+    version_vigente = Column(Integer, nullable=True)
+    dado_de_baja_en = Column(DateTime, nullable=True)
 
     clicks = relationship("Click", back_populates="link", cascade="all, delete-orphan")
     deliveries = relationship("Delivery", back_populates="link", cascade="all, delete-orphan")
@@ -65,8 +68,37 @@ class Click(Base):
     # El distintivo que viajaba en el enlace (/slug?c=<token>). Nulo = apertura anónima, que es un
     # caso legítimo: alguien entró por el enlace genérico o reenviado.
     contact_token = Column(String(64), nullable=True, index=True)
+    # Spec 002 (US4): versión servida en ESTE clic y si parece de un robot o previsualizador.
+    version = Column(Integer, nullable=True)
+    es_robot = Column(Boolean, nullable=True)
 
     link = relationship("Link", back_populates="clicks")
+
+
+class LinkVersion(Base):
+    """Cada destino que tuvo un enlace (spec 002, FR-016). Nunca se borra ni se modifica."""
+    __tablename__ = "link_versions"
+    __table_args__ = (UniqueConstraint("link_id", "version", name="uq_link_version"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    link_id = Column(Integer, ForeignKey("links.id"), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    target_url = Column(Text, nullable=False)
+    autor = Column(String(200), nullable=False)
+    creada_en = Column(DateTime, default=ahora)
+
+
+class HubSalida(Base):
+    """Cola de avisos hacia el Leads Hub (spec 002, T065). Un hilo la vacía; reintenta sin duplicar."""
+    __tablename__ = "hub_salida"
+
+    id = Column(Integer, primary_key=True, index=True)
+    tipo = Column(String(30), nullable=False)
+    id_en_canal = Column(String(100), unique=True, nullable=False)
+    carga = Column(Text, nullable=False)
+    intentos = Column(Integer, default=0)
+    creado_en = Column(DateTime, default=ahora)
+    enviado_en = Column(DateTime, nullable=True, index=True)
 
 
 # ---------------------------------------------------------------------------

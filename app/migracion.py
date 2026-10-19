@@ -33,6 +33,12 @@ log = logging.getLogger("centaurads.migracion")
 COLUMNAS_NUEVAS = {
     "clicks": [
         ("contact_token", "VARCHAR(64)"),
+        ("version", "INTEGER"),
+        ("es_robot", "BOOLEAN"),
+    ],
+    "links": [
+        ("version_vigente", "INTEGER"),
+        ("dado_de_baja_en", "DATETIME"),
     ],
     "deliveries": [
         ("contact_id", "INTEGER"),
@@ -81,6 +87,20 @@ def migrar(engine: Engine) -> dict:
     antes = set(inspect(engine).get_table_names())
     Base.metadata.create_all(bind=engine)
     hecho["tablas"] = sorted(set(inspect(engine).get_table_names()) - antes)
+
+    # 2b) Spec 002 (US4): todo enlace tiene su versión 1 = el destino que ya tenía. Idempotente.
+    with engine.begin() as con:
+        sin_version = con.execute(text(
+            "SELECT id, target_url FROM links WHERE version_vigente IS NULL")).fetchall()
+        for link_id, destino in sin_version:
+            con.execute(text("""
+                INSERT INTO link_versions (link_id, version, target_url, autor, creada_en)
+                SELECT :l, 1, :u, 'migracion', CURRENT_TIMESTAMP
+                WHERE NOT EXISTS (SELECT 1 FROM link_versions WHERE link_id = :l AND version = 1)
+            """), {"l": link_id, "u": destino})
+            con.execute(text("UPDATE links SET version_vigente = 1 WHERE id = :l"), {"l": link_id})
+        if sin_version:
+            hecho["columnas"].append(f"links.version_vigente (versión 1 para {len(sin_version)} enlaces)")
 
     # 3) Índices sobre las columnas recién añadidas.
     inspector = inspect(engine)

@@ -1,0 +1,95 @@
+"""
+Registro de clics fuera del camino del redirect (spec 002, FR-017/018).
+
+El redirect resuelve el destino con una lectura y responde. Guardar el clic (con su versión, el código de
+contacto y la marca de robot) y encolarlo hacia el Hub va en segundo plano: si falla, la persona ya llegó a su
+destino y la falla se cuenta (la ve el Hub en el latido del acortador).
+"""
+
+import logging
+import re
+import threading
+import time
+from collections import deque
+from datetime import datetime, timezone
+
+from sqlalchemy import update
+
+from . import hub_salida, models, robots
+from .database import SessionLocal
+
+log = logging.getLogger("centaurads.clics")
+_TOKEN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+_fallas = deque()
+_candado = threading.Lock()
+DIA = 86400
+
+PAGINA_NEUTRA = """<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Centauro ADS</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0F0E13;color:#EEEDF2;
+font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;text-align:center;padding:24px}
+.marca{font-weight:800;letter-spacing:.2em;font-size:12px;color:#B98BCB;text-transform:uppercase}
+h1{font-size:24px;margin:12px 0 6px}a{color:#F79131}</style></head><body><main>
+<div class="marca">Centauro ADS</div><h1>Este enlace ya no está disponible</h1>
+<p>Conoce nuestras pantallas en <a href="https://centauroads.com">centauroads.com</a></p>
+<p style="color:#9A93A6;font-size:13px">Visibilidad que conecta · PHYGITAL DOOH + Digital</p></main></body></html>"""
+
+
+def token_valido(valor) -> bool:
+    """Solo códigos opacos (FR-021): nunca un correo, un teléfono ni texto libre."""
+    return bool(valor) and bool(_TOKEN.match(str(valor)))
+
+
+def fallas_escritura() -> int:
+    """Clics que no se pudieron guardar en las últimas 24 horas."""
+    ahora = time.time()
+    with _candado:
+        while _fallas and ahora - _fallas[0] > DIA:
+            _fallas.popleft()
+        return len(_fallas)
+
+
+def datos_del_clic(request, link_id: int) -> dict:
+    ip = request.headers.get("X-Forwarded-For")
+    ip = ip.split(",")[0].strip() if ip else request.headers.get("X-Real-IP")
+    if not ip:
+        ip = request.client.host if request.client else "unknown"
+    ua = request.headers.get("user-agent", "")
+    token = request.query_params.get("c")
+    return {
+        "ip": ip, "user_agent": ua, "referer": request.headers.get("referer", ""),
+        "token": token if token_valido(token) else None,
+        "es_robot": robots.es_robot(ua) or robots.RAFAGAS.es_rafaga((ip, link_id)),
+        "cuando": datetime.now(timezone.utc),
+    }
+
+
+def _guardar(link_id: int, slug: str, version: int, datos: dict) -> None:
+    db = SessionLocal()
+    try:
+        clic = models.Click(link_id=link_id, ip=datos["ip"], user_agent=datos["user_agent"], referer=datos["referer"],
+                            contact_token=datos["token"], version=version, es_robot=datos["es_robot"],
+                            clicked_at=datos["cuando"])
+        db.add(clic)
+        db.execute(update(models.Link).where(models.Link.id == link_id).values(
+            click_count=models.Link.click_count + 1, last_clicked_at=datos["cuando"]))
+        db.flush()
+        hub_salida.encolar(db, {
+            "canal": "acortador", "id_en_canal": f"clic:{clic.id}", "tipo": "clic",
+            "ocurrido_en": datos["cuando"].isoformat(),
+            "identificadores": [{"tipo": "contact_token", "valor": datos["token"]}] if datos["token"] else [],
+            "datos": {"slug": slug, "version": version, "es_robot": bool(datos["es_robot"])},
+            "red": {"ip": datos["ip"], "user_agent": datos["user_agent"][:1000]},
+        })
+        db.commit()
+    finally:
+        db.close()
+
+
+def registrar(link_id: int, slug: str, version: int, datos: dict) -> None:
+    try:
+        _guardar(link_id, slug, version, datos)
+    except Exception as e:  # noqa: BLE001 - la persona ya fue redirigida; se cuenta y se registra el tipo
+        with _candado:
+            _fallas.append(time.time())
+        log.error("no se pudo guardar el clic de %s: %s", slug, type(e).__name__)
