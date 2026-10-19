@@ -1,8 +1,16 @@
 """T060 · cola hacia el Hub: cada clic se encola una vez, se reintenta y se informa en el latido (H8)."""
 
+import pytest
+
 from app import hub_salida
 from app.database import SessionLocal
 from tests.util_us4 import clics, cliente, nuevo_enlace, salida
+
+
+@pytest.fixture(autouse=True)
+def hub_configurado(monkeypatch):
+    monkeypatch.setenv("HUB_URL", "http://hub:8000")
+    monkeypatch.setenv("HUB_TOKEN_ACORTADOR", "t" * 40)
 
 
 def test_cada_clic_se_encola_con_el_sobre_comun():
@@ -31,7 +39,7 @@ def test_envio_con_reintentos_y_sin_duplicar():
 
     assert hub_salida.enviar_pendientes(SessionLocal, falla) == 0
     (fila,) = salida(f"clic:{clic.id}")
-    assert fila.intentos >= 1 and fila.enviado_en is None
+    assert fila.enviado_en is None  # una caída corta la vuelta; la fila sigue pendiente
 
     enviados = []
     assert hub_salida.enviar_pendientes(SessionLocal, lambda ruta, cuerpo: enviados.append(cuerpo["id_en_canal"])) >= 1

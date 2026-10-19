@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from ...database import get_db
-from ... import models
+from ... import models, versiones
 from ...auth.dependencias import usuario_actual, exigir_cuenta
 from . import almacen, carrusel, paginas as mod_paginas
 from .publicas import _existe, _url_media
@@ -283,6 +283,7 @@ def crear(datos: EntregaEntrada,
     )
     db.add(enlace)
     db.flush()
+    versiones.nueva(db, enlace, enlace.target_url, usuario.email)
 
     entrega = models.Entrega(
         link_id=enlace.id,
@@ -334,7 +335,7 @@ def actualizar(entrega_id: int, datos: EntregaEntrada,
         entrega.canva_url = datos.canva_url.strip()
         # El enlace corto ya puede estar en manos del cliente: se actualiza su destino en vez de
         # crear otro, para que lo que ya se envió siga llevando a la presentación correcta.
-        entrega.link.target_url = entrega.canva_url
+        versiones.nueva(db, entrega.link, entrega.canva_url, usuario.email)  # cada cambio de destino es una versión
     if datos.contact_id or datos.contacto:
         entrega.contact_id = _resuelve_contacto(db, datos).id
     db.commit()

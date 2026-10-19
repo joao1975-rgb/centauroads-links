@@ -10,6 +10,11 @@ from . import models
 def nueva(db, link, target_url: str, autor: str) -> models.LinkVersion:
     """Crea la siguiente versión y la deja vigente. El destino anterior queda en el historial."""
     ultima = db.query(func.max(models.LinkVersion.version)).filter(models.LinkVersion.link_id == link.id).scalar() or 0
+    if ultima == 0 and link.target_url and link.target_url != target_url:
+        # Enlace sin historial (creado antes de las versiones): su destino original queda como versión 1.
+        db.add(models.LinkVersion(link_id=link.id, version=1, target_url=link.target_url, autor="previo",
+                                  creada_en=datetime.now(timezone.utc)))
+        ultima = 1
     version = models.LinkVersion(link_id=link.id, version=ultima + 1, target_url=target_url, autor=autor,
                                  creada_en=datetime.now(timezone.utc))
     db.add(version)

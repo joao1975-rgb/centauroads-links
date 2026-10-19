@@ -5,7 +5,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 from app import main as app_main
-from app import models
+from app import models, redirect_clics
 from app.database import SessionLocal
 
 ADMIN = {"X-Admin-Key": app_main.get_admin_password()}
@@ -24,6 +24,7 @@ def nuevo_enlace(c):
 
 
 def clics(link_id):
+    redirect_clics.esperar_cola()
     db = SessionLocal()
     try:
         return db.query(models.Click).filter(models.Click.link_id == link_id).order_by(models.Click.id).all()
@@ -32,6 +33,7 @@ def clics(link_id):
 
 
 def salida(id_en_canal):
+    redirect_clics.esperar_cola()
     db = SessionLocal()
     try:
         return db.query(models.HubSalida).filter(models.HubSalida.id_en_canal == id_en_canal).all()

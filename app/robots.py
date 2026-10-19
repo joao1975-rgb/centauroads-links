@@ -2,10 +2,11 @@
 Robots y previsualizadores (spec 002, FR-019).
 
 Un clic de robot queda guardado y marcado, y no cuenta en las métricas. Dos señales: el User-Agent (lista
-ampliable en robots_ua.txt; un User-Agent vacío también cuenta) y una ráfaga de más de 30 clics por minuto
-desde la misma IP al mismo enlace.
+ampliable en robots_ua.txt; un User-Agent vacío también cuenta) y una ráfaga de más de RAFAGA_LIMITE clics por
+minuto (60 por defecto: una oficina o un evento detrás de una misma IP no debe marcarse) a un mismo enlace.
 """
 
+import os
 import threading
 import time
 from collections import defaultdict, deque
@@ -28,6 +29,8 @@ class Rafagas:
     """Cuenta clics por clave en una ventana de 60 s. ponytail: en memoria por proceso; con varios procesos,
     cada uno cuenta lo suyo (suficiente para detectar abusos groseros)."""
 
+    MAX_CLAVES = 10_000
+
     def __init__(self, limite: int = 30, ventana: float = 60.0):
         self.limite, self.ventana = limite, ventana
         self.rafagas_detectadas = 0
@@ -44,9 +47,12 @@ class Rafagas:
             if len(marcas) > self.limite:
                 self.rafagas_detectadas += 1
                 return True
-            if len(self._marcas) > 10_000:  # no crecer sin límite con IPs de un solo clic
-                self._marcas = defaultdict(deque, {k: v for k, v in self._marcas.items() if v})
+            if len(self._marcas) > self.MAX_CLAVES:  # no crecer sin límite con IPs de un solo clic
+                limite = ahora - self.ventana
+                self._marcas = defaultdict(deque, {k: v for k, v in self._marcas.items() if v and v[-1] >= limite})
+                if len(self._marcas) > self.MAX_CLAVES:  # todas recientes (ataque): se vacía antes que crecer
+                    self._marcas = defaultdict(deque)
             return False
 
 
-RAFAGAS = Rafagas()
+RAFAGAS = Rafagas(limite=int(os.environ.get("RAFAGA_LIMITE", "60") or 60))

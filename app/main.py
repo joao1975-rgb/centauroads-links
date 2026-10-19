@@ -3,7 +3,7 @@ CentauroADS Links — Acortador de URLs corporativo
 Proyecto standalone para Easypanel / DigitalOcean
 """
 
-from fastapi import FastAPI, Request, Depends, HTTPException, Form, Query, Header, BackgroundTasks
+from fastapi import FastAPI, Request, Depends, HTTPException, Form, Query, Header
 from fastapi.responses import RedirectResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -14,7 +14,8 @@ from typing import Optional
 import secrets
 import os
 import logging
-from pydantic import BaseModel
+from pydantic import BaseModel, HttpUrl
+from sqlalchemy.exc import IntegrityError
 
 from .database import engine, get_db, Base, SessionLocal
 from . import models, schemas
@@ -239,11 +240,15 @@ async def create_link(
 
     # Verificar slug único
     exists_slug = db.query(models.Link).filter(models.Link.slug == payload.slug).first()
+    if exists_slug and exists_slug.dado_de_baja_en is not None:
+        # Reutilizarlo mandaría un QR viejo ya impreso a otro destino: el slug queda reservado.
+        raise HTTPException(status_code=409, detail=f"El slug '{payload.slug}' pertenece a un enlace dado de baja; elige otro")
     if exists_slug:
         raise HTTPException(status_code=409, detail=f"El slug '{payload.slug}' ya existe")
 
     # Verificar URL destino único (prohibición de repetidos)
-    exists_url = db.query(models.Link).filter(models.Link.target_url == str(payload.target_url)).first()
+    exists_url = db.query(models.Link).filter(models.Link.target_url == str(payload.target_url),
+                                              models.Link.dado_de_baja_en.is_(None)).first()
     if exists_url:
         raise HTTPException(
             status_code=409, 
@@ -285,7 +290,7 @@ async def update_link(
     db: Session = Depends(get_db),
 ):
     link = db.query(models.Link).filter(models.Link.id == link_id).first()
-    if not link:
+    if not link or link.dado_de_baja_en is not None:
         raise HTTPException(status_code=404, detail="Enlace no encontrado")
 
     if payload.target_url is not None and str(payload.target_url) != link.target_url:
@@ -320,20 +325,26 @@ async def delete_link(
 
 
 class NuevaVersion(BaseModel):
-    target_url: str
+    target_url: HttpUrl
 
 
 @app.post("/api/links/{link_id}/versiones")
 async def crear_version(link_id: int, payload: NuevaVersion, _auth: None = Depends(require_admin),
                         db: Session = Depends(get_db)):
     link = db.query(models.Link).filter(models.Link.id == link_id).first()
-    if not link:
+    if not link or link.dado_de_baja_en is not None:
         raise HTTPException(status_code=404, detail="Enlace no encontrado")
-    destino = payload.target_url.strip()
-    if not destino.startswith(("https://", "http://")):
-        raise HTTPException(status_code=422, detail="El destino debe ser una URL http(s)")
+    destino = str(payload.target_url)
+    if len(destino) > 2000:
+        raise HTTPException(status_code=422, detail="El destino es demasiado largo")
+    if destino == link.target_url:
+        raise HTTPException(status_code=409, detail="Ese ya es el destino vigente")
     version = versiones.nueva(db, link, destino, "admin")
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Otra versión se creó a la vez; inténtalo de nuevo")
     return {"link_id": link_id, "version": version.version, "target_url": destino}
 
 
@@ -364,7 +375,7 @@ async def link_stats(
     if not link:
         raise HTTPException(status_code=404, detail="Enlace no encontrado")
 
-    clicks = db.query(models.Click).filter(models.Click.link_id == link_id).all()
+    clicks = db.query(models.Click).filter(models.Click.link_id == link_id, models.Click.es_robot.isnot(True)).all()
     unique_clicks = len(set(c.ip for c in clicks if c.ip and c.ip != "unknown"))
     
     deliveries = db.query(models.Delivery).filter(models.Delivery.link_id == link_id).count()
@@ -429,10 +440,10 @@ async def index_page(request: Request):
 # REDIRECT PÚBLICO — Catch-all (DEBE ser la ÚLTIMA ruta)
 # ---------------------------------------------------------------------------
 @app.get("/{slug}", response_class=RedirectResponse)
-async def redirect_to_target(slug: str, request: Request, tareas: BackgroundTasks, db: Session = Depends(get_db)):
+def redirect_to_target(slug: str, request: Request, db: Session = Depends(get_db)):
     """Redirige un slug corto a su destino vigente (spec 002, A1).
 
-    El destino se resuelve con UNA lectura y la respuesta sale; el clic se guarda en segundo plano, así un fallo
+    El destino se resuelve con UNA lectura y la respuesta sale; el clic lo guarda un hilo escritor aparte, así un fallo
     al escribir nunca deja a nadie sin llegar (FR-018). Un enlace dado de baja muestra una página neutra.
     """
     link = db.query(models.Link).filter(models.Link.slug == slug).first()
@@ -441,6 +452,6 @@ async def redirect_to_target(slug: str, request: Request, tareas: BackgroundTask
     if not link.is_active or link.dado_de_baja_en is not None:
         return HTMLResponse(redirect_clics.PAGINA_NEUTRA)
     destino, version = link.target_url, link.version_vigente or 1
-    tareas.add_task(redirect_clics.registrar, link.id, link.slug, version, redirect_clics.datos_del_clic(request, link.id))
+    redirect_clics.encolar(link.id, link.slug, version, redirect_clics.datos_del_clic(request, link.id))
     # Redirect bruto 307 en lugar de puente intersticial para evitar bloqueos en Google Ads
     return RedirectResponse(url=destino, status_code=307)

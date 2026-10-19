@@ -2,11 +2,12 @@
 Registro de clics fuera del camino del redirect (spec 002, FR-017/018).
 
 El redirect resuelve el destino con una lectura y responde. Guardar el clic (con su versión, el código de
-contacto y la marca de robot) y encolarlo hacia el Hub va en segundo plano: si falla, la persona ya llegó a su
-destino y la falla se cuenta (la ve el Hub en el latido del acortador).
+contacto y la marca de robot) y encolarlo hacia el Hub lo hace un único hilo escritor con una cola limitada: si
+falla o la cola se llena, la persona ya llegó a su destino y la falla se cuenta (la ve el Hub en el latido).
 """
 
 import logging
+import queue
 import re
 import threading
 import time
@@ -20,7 +21,8 @@ from .database import SessionLocal
 
 log = logging.getLogger("centaurads.clics")
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
-_fallas = deque()
+_fallas = deque(maxlen=100_000)
+_cola = queue.Queue(maxsize=5000)  # un único escritor: el redirect nunca compite por conexiones ni hilos
 _candado = threading.Lock()
 DIA = 86400
 
@@ -49,7 +51,22 @@ def fallas_escritura() -> int:
         return len(_fallas)
 
 
-def datos_del_clic(request, link_id: int) -> dict:
+def _falla() -> None:
+    with _candado:
+        _fallas.append(time.time())
+
+
+def datos_del_clic(request, link_id: int) -> dict | None:
+    """Nunca lanza: si algo falla al leer la petición, el clic se cuenta como falla y el redirect sigue."""
+    try:
+        return _datos(request, link_id)
+    except Exception as e:  # noqa: BLE001
+        log.error("no se pudieron leer los datos del clic: %s", type(e).__name__)
+        _falla()
+        return None
+
+
+def _datos(request, link_id: int) -> dict:
     ip = request.headers.get("X-Forwarded-For")
     ip = ip.split(",")[0].strip() if ip else request.headers.get("X-Real-IP")
     if not ip:
@@ -71,16 +88,18 @@ def _guardar(link_id: int, slug: str, version: int, datos: dict) -> None:
                             contact_token=datos["token"], version=version, es_robot=datos["es_robot"],
                             clicked_at=datos["cuando"])
         db.add(clic)
-        db.execute(update(models.Link).where(models.Link.id == link_id).values(
-            click_count=models.Link.click_count + 1, last_clicked_at=datos["cuando"]))
+        if not datos["es_robot"]:  # FR-019: los robots no cuentan en las métricas
+            db.execute(update(models.Link).where(models.Link.id == link_id).values(
+                click_count=models.Link.click_count + 1, last_clicked_at=datos["cuando"]))
         db.flush()
-        hub_salida.encolar(db, {
-            "canal": "acortador", "id_en_canal": f"clic:{clic.id}", "tipo": "clic",
-            "ocurrido_en": datos["cuando"].isoformat(),
-            "identificadores": [{"tipo": "contact_token", "valor": datos["token"]}] if datos["token"] else [],
-            "datos": {"slug": slug, "version": version, "es_robot": bool(datos["es_robot"])},
-            "red": {"ip": datos["ip"], "user_agent": datos["user_agent"][:1000]},
-        })
+        if hub_salida.configurado():  # sin Hub no se acumula nada que nadie va a enviar
+            hub_salida.encolar(db, {
+                "canal": "acortador", "id_en_canal": f"clic:{clic.id}", "tipo": "clic",
+                "ocurrido_en": datos["cuando"].isoformat(),
+                "identificadores": [{"tipo": "contact_token", "valor": datos["token"]}] if datos["token"] else [],
+                "datos": {"slug": slug, "version": version, "es_robot": bool(datos["es_robot"])},
+                "red": {"ip": datos["ip"], "user_agent": datos["user_agent"][:1000]},
+            })
         db.commit()
     finally:
         db.close()
@@ -90,6 +109,32 @@ def registrar(link_id: int, slug: str, version: int, datos: dict) -> None:
     try:
         _guardar(link_id, slug, version, datos)
     except Exception as e:  # noqa: BLE001 - la persona ya fue redirigida; se cuenta y se registra el tipo
-        with _candado:
-            _fallas.append(time.time())
+        _falla()
         log.error("no se pudo guardar el clic de %s: %s", slug, type(e).__name__)
+
+
+def encolar(link_id: int, slug: str, version: int, datos: dict | None) -> None:
+    """Lo llama el redirect: no espera nunca. Si la cola está llena, el clic se descarta y se cuenta."""
+    if datos is None:
+        return
+    try:
+        _cola.put_nowait((link_id, slug, version, datos))
+    except queue.Full:
+        _falla()
+
+
+def _escritor() -> None:
+    while True:
+        tarea = _cola.get()
+        try:
+            registrar(*tarea)
+        finally:
+            _cola.task_done()
+
+
+def esperar_cola() -> None:
+    """Para pruebas y apagado: espera a que se guarde lo encolado."""
+    _cola.join()
+
+
+threading.Thread(target=_escritor, name="escritor-clics", daemon=True).start()

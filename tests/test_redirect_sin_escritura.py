@@ -14,6 +14,7 @@ def test_si_registrar_falla_la_persona_llega_igual(monkeypatch):
     monkeypatch.setattr(redirect_clics, "_guardar", revienta)
     antes = redirect_clics.fallas_escritura()
     respuestas = [c.get(f"/{link['slug']}", follow_redirects=False) for _ in range(5)]
+    redirect_clics.esperar_cola()
     assert all(r.status_code == 307 and r.headers["location"] == link["target_url"] for r in respuestas)
     assert redirect_clics.fallas_escritura() == antes + 5
     assert clics(link["id"]) == []

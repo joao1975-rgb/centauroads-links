@@ -1,25 +1,29 @@
 # Fragmentos de User-Agent de robots y previsualizadores (spec 002, FR-019). Sin mayúsculas. Ampliable.
-bot
+# Precisos a propósito: «bot» solo no (marcaría teléfonos como «Cubot») ni «linkedin»/«twitter» (navegador interno).
+bot/
+bot;
+bot)
+googlebot
+bingbot
 crawler
 spider
 facebookexternalhit
 facebookcatalog
-whatsapp
-telegram
-slack
-twitter
-linkedin
-discord
+whatsapp/
+telegrambot
+slackbot
+twitterbot
+linkedinbot
+discordbot
+pinterestbot
 skypeuripreview
-pinterest
 embedly
 quora link preview
-curl
-wget
+curl/
+wget/
 python-requests
 python-urllib
 httpclient
 okhttp
 go-http-client
-headless
-preview
+headlesschrome

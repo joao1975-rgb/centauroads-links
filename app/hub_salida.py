@@ -10,13 +10,26 @@ import json
 import logging
 import os
 import threading
+import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import models
 
 log = logging.getLogger("centaurads.hub")
 INTERVALO = 60
+MAX_INTENTOS = 20
+DIAS_ENVIADOS = 30
+
+
+class _SinRedirecciones(urllib.request.HTTPRedirectHandler):
+    """Una redirección del Hub no se sigue: copiaría el token a otro destino."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirección no permitida", headers, fp)
+
+
+_ABRIR = urllib.request.build_opener(_SinRedirecciones).open
 
 
 def encolar(db, sobre: dict) -> None:
@@ -37,13 +50,17 @@ def _configuracion():
     return (base.rstrip("/"), token) if _url_aceptable(base) else None
 
 
+def configurado() -> bool:
+    return _configuracion() is not None
+
+
 def _enviar_http(ruta: str, cuerpo: dict) -> None:
     conf = _configuracion()
     if conf is None:
         raise OSError("Hub sin configurar")
     peticion = urllib.request.Request(conf[0] + ruta, data=json.dumps(cuerpo).encode(), method="POST", headers={
         "Authorization": "Bearer " + conf[1], "Content-Type": "application/json"})
-    with urllib.request.urlopen(peticion, timeout=5):
+    with _ABRIR(peticion, timeout=5):
         pass
 
 
@@ -51,17 +68,29 @@ def enviar_pendientes(sesiones, enviar=None, lote: int = 100) -> int:
     enviar = enviar or _enviar_http
     db = sesiones()
     try:
-        filas = (db.query(models.HubSalida).filter(models.HubSalida.enviado_en.is_(None))
+        ahora = datetime.now(timezone.utc)
+        filas = (db.query(models.HubSalida)
+                 .filter(models.HubSalida.enviado_en.is_(None), models.HubSalida.intentos < MAX_INTENTOS)
                  .order_by(models.HubSalida.id).limit(lote).all())
         enviados = 0
         for fila in filas:
             try:
                 enviar("/v1/eventos", sobre(fila))
-                fila.enviado_en = datetime.now(timezone.utc)
+                fila.enviado_en = ahora
                 enviados += 1
-            except Exception as e:  # noqa: BLE001 - se reintenta en la próxima vuelta
+            except urllib.error.HTTPError as e:
+                fila.intentos = (fila.intentos or 0) + 1
+                if 400 <= e.code < 500 and e.code != 429:  # el Hub lo rechaza: reintentar no lo arregla
+                    fila.intentos = MAX_INTENTOS
+                    log.warning("aviso descartado por el Hub (%s)", e.code)
+                    continue
+                break  # Hub con problemas: no insistir con el resto del lote en esta vuelta
+            except Exception as e:  # noqa: BLE001 - red caída: se reintenta en la próxima vuelta
                 fila.intentos = (fila.intentos or 0) + 1
                 log.warning("aviso al Hub pendiente (%s)", type(e).__name__)
+                break
+        db.query(models.HubSalida).filter(models.HubSalida.enviado_en < ahora - timedelta(days=DIAS_ENVIADOS)) \
+            .delete(synchronize_session=False)
         db.commit()
         return enviados
     finally:
@@ -74,7 +103,8 @@ def latido(sesiones, enviar=None) -> None:
     enviar = enviar or _enviar_http
     db = sesiones()
     try:
-        pendientes = db.query(models.HubSalida).filter(models.HubSalida.enviado_en.is_(None)).count()
+        pendientes = db.query(models.HubSalida).filter(models.HubSalida.enviado_en.is_(None),
+                                                         models.HubSalida.intentos < MAX_INTENTOS).count()
     finally:
         db.close()
     enviar("/v1/latidos/acortador", {"cola_pendiente": pendientes, "fallas_escritura_24h": fallas_escritura()})
