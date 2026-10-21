@@ -15,10 +15,12 @@
     </nav>
   </div>
   <h1>Contratos</h1>
-  <p class="sub">Registra cada contratación, también las que ya están en curso, y completa su etapa inicial y la
-     ficha de Instagram de la marca.</p>
+  <p class="sub">Registra cada contratación, también las que ya están en curso, completa su etapa inicial y la
+     ficha de Instagram de la marca, y marca sus hitos para que el anunciante evalúe la entrega.</p>
 
-  <h2 id="t-pendientes">Por completar</h2>
+  <h2 id="t-pendientes">Contratos activos</h2>
+  <label class="casilla"><input type="checkbox" id="solo-faltan">
+    <span>Ver solo los que faltan por completar</span></label>
   <p id="estado-lista" class="estado" role="status">Cargando…</p>
   <div id="lista" aria-labelledby="t-pendientes"></div>
 
@@ -236,18 +238,173 @@ function tarjeta(c) {
     acciones.appendChild(a);
   }
   t.appendChild(acciones);
+  t.appendChild(hitos(c));
+  t.appendChild(invitaciones(c));
   return t;
 }
 
+// --- Hitos e invitaciones (US2) ---------------------------------------------------------------------
+const ETAPAS = { inicio: 'Etapa inicial', ficha_ig: 'Ficha IG', cierre: 'Cierre', cierre_ramas: 'Cierre', led: 'LED' };
+const ESTADOS = { creada: 'Creada', retenida: 'En espera por la regla de 14 días', enviada: 'Enviada',
+                  abierta: 'Abierta', respondida: 'Respondida', bloqueada: 'Sin consentimiento',
+                  caducada: 'Caducada', fallida: 'Fallida' };
+// Recordatorio y respuesta asistida: solo mientras el cliente la tiene y no la ha respondido.
+const EN_CURSO = ['enviada', 'abierta'];
+
+// El código solo existe en esta respuesta: se enseña una vez, para copiarlo y mandarlo a mano por WhatsApp o
+// Instagram. No se guarda en ningún lado del navegador.
+function mostrarEnlace(caja, inv) {
+  caja.replaceChildren();
+  const mensaje = String(inv.mensaje || '');
+  const texto = mensaje.includes(inv.enlace) ? mensaje : (mensaje ? mensaje + '\n' : '') + inv.enlace;
+  caja.appendChild(el('p', 'estado ok', 'Envíaselo por WhatsApp o Instagram. Se muestra una sola vez: cópialo ahora.'));
+  const area = el('textarea');
+  area.readOnly = true;
+  area.value = texto;
+  area.setAttribute('aria-label', 'Mensaje y enlace de la encuesta');
+  const copiar = el('button', 'principal', 'Copiar mensaje y enlace');
+  copiar.type = 'button';
+  const hecho = el('span', 'estado', '');
+  hecho.setAttribute('role', 'status');
+  copiar.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(texto);
+    } catch (e) {
+      area.select();
+      document.execCommand('copy');
+    }
+    hecho.textContent = 'Copiado.';
+  });
+  const fila = el('div', 'acciones');
+  fila.append(copiar, hecho);
+  caja.append(area, fila);
+}
+
+function resultadoInvitacion(caja, res) {
+  const inv = res.datos && res.datos.invitacion !== undefined ? res.datos.invitacion : res.datos;
+  const motivoHub = (res.datos && res.datos.motivo) || (inv && inv.motivo);
+  if (motivoHub === 'sin_consentimiento' || (inv && inv.estado === 'bloqueada')) {
+    caja.replaceChildren(el('p', 'estado error', 'Sin consentimiento: no se puede enviar.'));
+  } else if (inv && inv.codigo && inv.enlace) {
+    mostrarEnlace(caja, inv);
+  } else if (inv && inv.repetida) {
+    caja.replaceChildren(el('p', 'estado', 'Ya estaba registrado. El enlace solo se muestra la primera vez.'));
+  } else if (inv && inv.estado === 'retenida') {
+    caja.replaceChildren(el('p', 'estado ok', 'Hito registrado: la encuesta sale cuando se cumplan los 14 días.'));
+  } else if (inv && inv.canal === 'correo') {
+    caja.replaceChildren(el('p', 'estado ok', 'Hito registrado. La invitación saldrá por correo automáticamente.'));
+  } else {
+    caja.replaceChildren(el('p', 'estado ok', 'Hito registrado.'));
+  }
+}
+
+function sinConsentimiento(res) {
+  return res.estado === 409 && res.datos && res.datos.motivo === 'sin_consentimiento';
+}
+
+function hitos(c) {
+  const bloque = el('div', 'hitos');
+  const fila = el('div', 'acciones');
+  const caja = el('div', 'resultado');
+  caja.setAttribute('aria-live', 'polite');
+  const opciones = [['salida_al_aire', 'Marcar salida al aire']];
+  if ((c.servicios || []).some((s) => s.servicio === 'PROD_VIDEO')) opciones.unshift(['arte_aprobado', 'Marcar arte aprobado']);
+  for (const [tipo, texto] of opciones) {
+    const envioHito = new Envio('/api/panel/contratos/' + encodeURIComponent(c.id) + '/hitos');
+    const b = el('button', '', texto);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      if (!confirm('¿' + texto + ' en el contrato nº ' + c.id + '? Se genera la invitación de entrega.')) return;
+      b.disabled = true;
+      caja.replaceChildren(el('p', 'estado', 'Guardando…'));
+      const res = await envioHito.enviar({ tipo, ocurrido_en: new Date().toISOString() });
+      if (res.ok || sinConsentimiento(res)) {
+        resultadoInvitacion(caja, res);
+        b.textContent = texto.replace('Marcar', 'Marcado:');
+        return;
+      }
+      if (res.estado === 409 && res.datos && res.datos.motivo === 'hito_ya_registrado') {
+        caja.replaceChildren(el('p', 'estado', motivo('hito_ya_registrado')));
+        b.textContent = texto.replace('Marcar', 'Marcado:');
+        return;
+      }
+      b.disabled = false;
+      caja.replaceChildren(el('p', 'estado error', textoError(res)));
+    });
+    fila.appendChild(b);
+  }
+  bloque.append(fila, caja);
+  return bloque;
+}
+
+function botonRecordatorio(inv) {
+  const envioRec = new Envio('/api/panel/invitaciones/' + encodeURIComponent(inv.invitacion_id) + '/codigo-nuevo');
+  const b = el('button', '', 'Recordatorio');
+  b.type = 'button';
+  b.setAttribute('aria-label', 'Emitir el recordatorio de esta invitación (solo uno)');
+  const caja = el('div', 'resultado');
+  caja.setAttribute('aria-live', 'polite');
+  b.addEventListener('click', async () => {
+    b.disabled = true;
+    const res = await envioRec.enviar({});
+    if (res.ok || sinConsentimiento(res)) {
+      resultadoInvitacion(caja, res);
+      b.remove();
+    } else if (res.estado === 409) {
+      caja.replaceChildren(el('p', 'estado error', textoError(res)));  // ya_recordada, cerrada o retenida
+      b.remove();
+    } else {
+      b.disabled = false;
+      caja.replaceChildren(el('p', 'estado error', textoError(res)));
+    }
+  });
+  return [b, caja];
+}
+
+function invitaciones(c) {  // la lista de invitaciones del contrato, con su estado
+  const lista = c.invitaciones || [];
+  const bloque = el('div', 'invitaciones');
+  if (!lista.length) return bloque;
+  bloque.appendChild(el('h4', '', 'Invitaciones'));
+  const ul = el('ul');
+  for (const inv of lista) {
+    const etapa = String(inv.etapa || '').startsWith('entrega') ? 'Entrega' : ETAPAS[inv.etapa] || inv.etapa;
+    const li = el('li', '', etapa + ' · ' + (inv.canal === 'correo' ? 'por correo' : 'manual') + ' · '
+      + (ESTADOS[inv.estado] || inv.estado) + ' · creada el ' + fecha(inv.creada_en)
+      + (inv.respondida_en ? ' · respondida el ' + fecha(inv.respondida_en) : ''));
+    // Por correo, el recordatorio lo manda n8n solo; el manual es para WhatsApp o Instagram. El Hub responde 409
+    // ya_recordada si ya hubo uno.
+    if (inv.canal !== 'correo' && !inv.respondida_en && EN_CURSO.includes(inv.estado)) {
+      li.append(' ', ...botonRecordatorio(inv));
+    }
+    // Respuesta asistida (FR-017): el vendedor la llena con el cliente; se marca y se analiza aparte.
+    if (String(inv.etapa || '').startsWith('entrega') && !inv.respondida_en && EN_CURSO.includes(inv.estado)) {
+      const a = el('a', 'boton', 'Responder con el cliente');
+      a.href = '/panel/contratos/' + encodeURIComponent(c.id) + '/invitaciones/' + encodeURIComponent(inv.invitacion_id);
+      li.append(' ', a);
+    }
+    ul.appendChild(li);
+  }
+  bloque.appendChild(ul);
+  return bloque;
+}
+
 async function cargarLista() {
-  const res = await pedir('/api/panel/contratos');
+  const soloFaltan = $('solo-faltan').checked;
+  const res = await pedir('/api/panel/contratos?incompletos=' + (soloFaltan ? 1 : 0));
   $('lista').replaceChildren();
   if (!res.ok) { aviso($('estado-lista'), textoError(res), 'error'); return; }
   const contratos = res.datos.contratos || [];
-  aviso($('estado-lista'), contratos.length ? contratos.length + ' por completar'
-                                            : 'Todos los contratos activos tienen su etapa inicial y su ficha.');
+  if (soloFaltan) {
+    aviso($('estado-lista'), contratos.length ? contratos.length + ' por completar'
+                                              : 'Todos los contratos activos tienen su etapa inicial y su ficha.');
+  } else {
+    aviso($('estado-lista'), contratos.length ? contratos.length + ' activos' : 'No hay contratos activos.');
+  }
   for (const c of contratos) $('lista').appendChild(tarjeta(c));
 }
+
+$('solo-faltan').addEventListener('change', cargarLista);
 
 async function cargarCatalogo() {
   const res = await pedir('/api/panel/encuestas/catalogo');

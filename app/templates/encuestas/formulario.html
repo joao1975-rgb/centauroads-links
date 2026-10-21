@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Encuesta · Centauro ADS</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&amp;display=swap">
+<link rel="stylesheet" href="/static/encuestas_publico.css">
+</head>
+<body><main class="caja">
+  <div class="marca">Centauro ADS</div>
+  <h1 id="titulo">Tu opinión sobre nuestro servicio</h1>
+  <p class="sub" id="contexto">Te toma un par de minutos. Tus respuestas se guardan en este navegador mientras
+     respondes.</p>
+  <p id="anonima" class="aviso-anonima" hidden>Esta encuesta es anónima: tu respuesta no se asocia a tu empresa y
+     por eso no habrá seguimiento individual.</p>
+  <p id="estado" class="estado" role="status" aria-live="polite" tabindex="-1"></p>
+  <ul id="errores" class="errores" hidden></ul>
+  <form id="encuesta" class="paso-a-paso" novalidate>
+    <p id="progreso" class="progreso" aria-live="polite"></p>
+    <div id="preguntas"></div>
+    <div class="pasos">
+      <button type="button" id="anterior">Anterior</button>
+      <button type="button" id="siguiente" class="principal">Siguiente</button>
+    </div>
+    <div class="final">
+      <div id="turnstile"></div>
+      <button type="submit" class="principal" id="enviar">Enviar respuestas</button>
+    </div>
+  </form>
+  <section id="gracias" hidden tabindex="-1" aria-labelledby="t-gracias">
+    <h2 id="t-gracias">¡Gracias!</h2>
+    <p>Tu respuesta quedó registrada. Nos ayuda a cuidar tu campaña y a mejorar el servicio.</p>
+  </section>
+  <p class="baja"><a id="baja" href="/e">No quiero recibir más encuestas</a></p>
+  <p class="firma">Visibilidad que conecta · PHYGITAL DOOH + Digital</p>
+</main>
+<script type="application/json" id="datos"><!--DATOS--></script>
+<script src="/static/encuestas_preguntas.js"></script>
+<script src="/static/encuestas.js"></script>
+</body></html>

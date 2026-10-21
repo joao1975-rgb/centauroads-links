@@ -138,3 +138,22 @@ def test_no_escribe_datos_personales_en_los_logs(monkeypatch, caplog):
     hub_encuestas.reenviar("POST", "/v1/contratos", QUIEN, {"responsable": {"correo": "responsable@example.com"}},
                            clave="6f1c1d7e-3c1b-4c7a-9a55-0c8f4b7a2e10")
     assert "responsable@example.com" not in caplog.text and "vendedora@example.com" not in caplog.text
+
+
+# --- Formulario público: emisor `encuestas` (US2) ---------------------------------------------------
+
+def test_formulario_usa_su_propio_token_y_nunca_el_del_panel(abrir, monkeypatch):
+    monkeypatch.setenv("HUB_TOKEN_ENCUESTAS", "e" * 40)
+    estado, _ = hub_encuestas.llamar_formulario("/v1/encuestas/abrir", {"codigo": "K7P2"})
+    peticion, timeout = abrir[-1]
+    assert estado == 201 and peticion.get_method() == "POST"
+    assert peticion.get_header("Authorization") == "Bearer " + "e" * 40
+    assert peticion.get_header("X-usuario") is None and peticion.get_header("X-rol") is None
+    assert timeout and timeout <= 10
+
+
+def test_formulario_sin_su_token_no_llama_aunque_haya_el_del_panel(abrir, monkeypatch):
+    monkeypatch.delenv("HUB_TOKEN_ENCUESTAS", raising=False)
+    with pytest.raises(hub_encuestas.HubSinConfigurar):
+        hub_encuestas.llamar_formulario("/v1/encuestas/abrir", {"codigo": "K7P2"})
+    assert abrir == []

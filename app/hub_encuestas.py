@@ -23,20 +23,17 @@ from .hub_salida import _ABRIR  # abre sin seguir redirecciones
 TIEMPO_LIMITE = 5
 
 
-def llamar(metodo: str, ruta: str, quien: tuple[str, str], cuerpo: Optional[dict] = None,
-           clave: Optional[str] = None) -> tuple[int, dict]:
-    """Llama al Hub como (correo, rol) y devuelve (estado, json). Lanza HubSinConfigurar u OSError."""
-    base, token = os.environ.get("HUB_URL", "").strip(), os.environ.get("HUB_TOKEN_PANEL", "").strip()
+def _base_y_token(variable: str) -> tuple[str, str]:
+    base, token = os.environ.get("HUB_URL", "").strip(), os.environ.get(variable, "").strip()
     if not base or not token or not _url_aceptable(base):
         raise HubSinConfigurar
-    if metodo == "POST" and not clave:
-        raise ValueError("todo POST al Hub lleva Idempotency-Key")
-    cabeceras = {"Authorization": "Bearer " + token, "Content-Type": "application/json",
-                 "X-Usuario": quien[0], "X-Rol": quien[1]}
-    if clave:
-        cabeceras["Idempotency-Key"] = clave
+    return base.rstrip("/"), token
+
+
+def _http(metodo: str, url: str, cabeceras: dict, cuerpo: Optional[dict]) -> tuple[int, dict]:
     datos = None if cuerpo is None else json.dumps(cuerpo).encode()
-    peticion = urllib.request.Request(base.rstrip("/") + ruta, data=datos, method=metodo, headers=cabeceras)
+    peticion = urllib.request.Request(url, data=datos, method=metodo,
+                                      headers={"Content-Type": "application/json", **cabeceras})
     try:
         with _ABRIR(peticion, timeout=TIEMPO_LIMITE) as r:
             return r.status, json.loads(r.read() or b"{}")
@@ -45,6 +42,25 @@ def llamar(metodo: str, ruta: str, quien: tuple[str, str], cuerpo: Optional[dict
             return e.code, json.loads(e.read() or b"{}")
         except ValueError:
             return e.code, {"detail": "respuesta no válida del Hub"}
+
+
+def llamar(metodo: str, ruta: str, quien: tuple[str, str], cuerpo: Optional[dict] = None,
+           clave: Optional[str] = None) -> tuple[int, dict]:
+    """Llama al Hub como (correo, rol) y devuelve (estado, json). Lanza HubSinConfigurar u OSError."""
+    base, token = _base_y_token("HUB_TOKEN_PANEL")
+    if metodo == "POST" and not clave:
+        raise ValueError("todo POST al Hub lleva Idempotency-Key")
+    cabeceras = {"Authorization": "Bearer " + token, "X-Usuario": quien[0], "X-Rol": quien[1]}
+    if clave:
+        cabeceras["Idempotency-Key"] = clave
+    return _http(metodo, base + ruta, cabeceras, cuerpo)
+
+
+def llamar_formulario(ruta: str, cuerpo: dict) -> tuple[int, dict]:
+    """El formulario público (E2) habla con su propio token, de mínimo privilegio: solo abre, envía y da de baja
+    por código. Nunca usa el del panel, que lee contratos. Sin identidad: quien responde no tiene sesión."""
+    base, token = _base_y_token("HUB_TOKEN_ENCUESTAS")
+    return _http("POST", base + ruta, {"Authorization": "Bearer " + token}, cuerpo)
 
 
 def reenviar(metodo: str, ruta: str, quien: tuple[str, str], cuerpo: Optional[dict] = None,

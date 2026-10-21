@@ -81,6 +81,7 @@ from .mails.entregas import router as router_entregas  # noqa: E402
 from .mails.catalogo import router as router_catalogo  # noqa: E402
 from .hub_revision import router as router_hub_revision  # noqa: E402
 from .encuestas_panel import router as router_encuestas_panel  # noqa: E402
+from .encuestas_publicas import router as router_encuestas_publicas  # noqa: E402
 from .magnets import router as router_magnets  # noqa: E402
 from .magnets.semilla import siembra as siembra_magnets  # noqa: E402
 from .mails.catalogo.siembra import siembra as siembra_catalogo  # noqa: E402
@@ -91,6 +92,10 @@ app.include_router(router_entregas)
 app.include_router(router_catalogo)
 app.include_router(router_hub_revision)
 app.include_router(router_encuestas_panel)
+app.include_router(router_encuestas_publicas)  # /e antes del catch-all /{slug}
+from .registro import instalar as _oculta_codigos_en_el_log  # noqa: E402
+
+_oculta_codigos_en_el_log()  # el log de accesos no guarda /e/<código>: queda /e/***
 app.include_router(router_magnets)
 hub_salida.iniciar_si_configurado(SessionLocal)
 

@@ -73,6 +73,12 @@ const MOTIVOS = {
   reemplaza_a_no_vigente: 'La respuesta que intentas corregir ya no es la vigente. Recarga la página.',
   consentimiento_sin_aprobar: 'El texto del consentimiento aún no está aprobado por el dueño.',
   texto_largo: 'El texto es demasiado largo.',
+  hito_no_aplica: 'Ese hito no aplica: el contrato no tiene producción de video.',
+  sin_consentimiento: 'Sin consentimiento: no se puede enviar.',
+  hito_ya_registrado: 'Ese hito ya estaba registrado en este contrato.',
+  ya_recordada: 'Esta invitación ya tuvo su recordatorio.',
+  cerrada: 'La invitación ya está cerrada (respondida o caducada): no admite recordatorio.',
+  retenida: 'La invitación está en espera por la regla de 14 días: todavía no se puede recordar.',
 };
 
 function motivo(codigo) {
@@ -82,10 +88,15 @@ function motivo(codigo) {
 function textoError(res) {
   const d = res.datos && res.datos.detail;
   const campos = res.datos && res.datos.campos;
+  if (res.datos && Array.isArray(res.datos.errores) && res.datos.errores.length) {
+    return res.datos.errores.map((e) => motivo(e.motivo)).join(' ');
+  }
   if (res.estado === 400 && Array.isArray(campos) && campos.length) {
     return 'Revisa estos datos: ' + campos.map((c) => (typeof c === 'string' ? c : c.campo || '')).join(', ') + '.';
   }
   if (typeof d === 'string') return MOTIVOS[d] || d;
+  const m = res.datos && res.datos.motivo;
+  if (typeof m === 'string') return motivo(m);
   if (res.estado === 403) return 'No tienes permiso para esto.';
   if (res.estado === 404) return 'No se encontró: puede que el contrato no sea tuyo o ya no exista.';
   return 'No se pudo completar (error ' + res.estado + '). Inténtalo de nuevo.';

@@ -249,7 +249,9 @@ def test_un_401_lleva_a_la_entrada_en_cualquier_llamada(cliente):
 def test_otro_cual_abre_texto(cliente, db):
     _comercial(cliente, db)
     html = cliente.get("/panel/contratos/5/inicio").text
-    assert "abre_texto" in html and "maxLength = 200" in html
+    assert '<script src="/static/encuestas_preguntas.js">' in html
+    js = cliente.get("/static/encuestas_preguntas.js").text
+    assert "abre_texto" in js and "maxLength = 200" in js and "innerHTML" not in js
 
 
 def test_consentimiento_sin_aprobar_desactiva_la_casilla(cliente, db):
@@ -257,3 +259,156 @@ def test_consentimiento_sin_aprobar_desactiva_la_casilla(cliente, db):
     html = cliente.get("/panel/contratos").text
     assert "Texto pendiente de aprobación del dueño: el contrato se registra sin consentimiento de servicio" in html
     assert "aprobado" in html
+
+
+# --- US2: hitos, invitaciones y recordatorio (T042) -------------------------------------------------
+
+def test_lista_de_activos_para_los_hitos(cliente, db, hub):
+    llamadas, _ = hub
+    _comercial(cliente, db)
+    assert cliente.get("/api/panel/contratos?incompletos=0").status_code == 200
+    assert llamadas[-1][1] == "/v1/contratos?estado=activo"
+
+
+def test_marcar_hito_reenvia_con_clave(cliente, db, hub):
+    llamadas, respuestas = hub
+    invitacion = {"hito_id": 1, "invitacion": {"invitacion_id": 8, "canal": "manual", "estado": "creada",
+                                               "codigo": "K7P2", "enlace": "https://x/e/K7P2", "mensaje": "Hola"}}
+    respuestas[("POST", "/v1/contratos/7/hitos")] = (201, invitacion)
+    _comercial(cliente, db)
+    cuerpo = {"tipo": "salida_al_aire", "ocurrido_en": "2026-10-21T10:00:00-04:00"}
+    r = _post(cliente, "/api/panel/contratos/7/hitos", {**cuerpo, "vendedor": "otra@example.com"})
+    assert r.status_code == 201 and r.json() == invitacion
+    assert llamadas[-1] == ("POST", "/v1/contratos/7/hitos", ("vende.encuestas@example.com", "comercial"), cuerpo,
+                            CLAVE)
+
+
+@pytest.mark.parametrize("tipo", ["cierre", "", None])
+def test_hito_desconocido_400(cliente, db, hub, tipo):
+    _comercial(cliente, db)
+    assert _post(cliente, "/api/panel/contratos/7/hitos", {"tipo": tipo}).status_code == 400
+    assert hub[0] == []
+
+
+def test_recordatorio_manual(cliente, db, hub):
+    llamadas, respuestas = hub
+    respuestas[("POST", "/v1/invitaciones/9/codigo-nuevo")] = (409, {"motivo": "ya_recordada"})
+    _comercial(cliente, db)
+    r = _post(cliente, "/api/panel/invitaciones/9/codigo-nuevo", {"cualquier": "cosa"})
+    assert r.status_code == 409
+    assert llamadas[-1] == ("POST", "/v1/invitaciones/9/codigo-nuevo", ("vende.encuestas@example.com", "comercial"),
+                            {}, CLAVE)
+
+
+@pytest.mark.parametrize("ruta", ["/api/panel/contratos/7/hitos", "/api/panel/invitaciones/9/codigo-nuevo"])
+def test_post_de_us2_con_las_mismas_reglas(cliente, db, hub, ruta):
+    _comercial(cliente, db)
+    assert _post(cliente, ruta, {"tipo": "salida_al_aire"}, clave=None).status_code == 400
+    assert cliente.post(ruta, data={"tipo": "x"}, headers={"Idempotency-Key": CLAVE}).status_code == 415
+    assert _post(cliente, ruta, {"tipo": "salida_al_aire", "x": "y" * (64 * 1024)}).status_code == 413
+    assert hub[0] == []
+
+
+def test_pantalla_de_contratos_con_hitos_e_invitaciones(cliente, db):
+    _comercial(cliente, db)
+    html = cliente.get("/panel/contratos").text
+    for texto in ("Marcar arte aprobado", "Marcar salida al aire", "PROD_VIDEO", "Copiar mensaje y enlace",
+                  "Sin consentimiento: no se puede enviar", "Recordatorio", "/codigo-nuevo", "/hitos"):
+        assert texto in html
+
+
+# --- Revisión de US2 ----------------------------------------------------------------------------------
+
+def _sin_bucle():
+    """True si quien llama corre fuera del bucle de eventos (en el pool de hilos)."""
+    import asyncio
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return True
+    return False
+
+
+def test_las_rutas_async_no_bloquean_el_bucle(cliente, db, monkeypatch):
+    fuera = []
+
+    def falso(metodo, ruta, quien, cuerpo=None, clave=None):
+        fuera.append(_sin_bucle())
+        return 201, {}
+
+    monkeypatch.setattr(hub_encuestas, "llamar", falso)
+    _comercial(cliente, db)
+    _post(cliente, "/api/panel/contratos", CONTRATO)
+    _post(cliente, "/api/panel/respuestas", {"contrato_id": 1, "etapa": "inicio", "encuesta_id": 2, "items": []})
+    _post(cliente, "/api/panel/contratos/7/hitos", {"tipo": "salida_al_aire"})
+    _post(cliente, "/api/panel/invitaciones/9/codigo-nuevo", {})
+    assert fuera == [True, True, True, True]
+
+
+def test_cuerpo_sin_content_length_se_corta(cliente, db, hub):
+    _comercial(cliente, db)
+
+    def trozos():
+        yield b'{"empresa": "'
+        for _ in range(100):
+            yield b"x" * 1024
+
+    r = cliente.post("/api/panel/contratos", content=trozos(),
+                     headers={"Content-Type": "application/json", "Idempotency-Key": CLAVE})
+    assert r.status_code == 413 and hub[0] == []
+
+
+ASISTIDA = {"contrato_id": 41, "etapa": "entrega_b1", "encuesta_id": 2, "asistida": True, "invitacion_id": 8,
+            "items": [{"pregunta_version_id": 31, "valor": 4}]}
+
+
+def test_respuesta_asistida_de_entrega(cliente, db, hub):
+    llamadas, respuestas = hub
+    respuestas[("POST", "/v1/respuestas/panel")] = (201, {"respuesta_id": 10})
+    _comercial(cliente, db)
+    assert _post(cliente, "/api/panel/respuestas", ASISTIDA).status_code == 201
+    assert llamadas[-1][3] == ASISTIDA
+
+
+@pytest.mark.parametrize("quitar, poner", [
+    ("asistida", {}), ("invitacion_id", {}), (None, {"asistida": False}), (None, {"invitacion_id": "x"}),
+    (None, {"etapa": "entrega_b9"}), (None, {"etapa": "cierre"}),
+])
+def test_entrega_solo_asistida_y_con_invitacion(cliente, db, hub, quitar, poner):
+    cuerpo = {k: v for k, v in ASISTIDA.items() if k != quitar}
+    _comercial(cliente, db)
+    assert _post(cliente, "/api/panel/respuestas", {**cuerpo, **poner}).status_code == 400
+    assert hub[0] == []
+
+
+def test_inicio_no_lleva_asistida_ni_invitacion(cliente, db, hub):
+    llamadas, _ = hub
+    _comercial(cliente, db)
+    _post(cliente, "/api/panel/respuestas", {**ASISTIDA, "etapa": "inicio"})
+    assert "asistida" not in llamadas[-1][3] and "invitacion_id" not in llamadas[-1][3]
+
+
+def test_encuesta_de_la_invitacion(cliente, db, hub):
+    llamadas, _ = hub
+    _comercial(cliente, db)
+    assert cliente.get("/api/panel/invitaciones/8/encuesta").status_code == 200
+    assert llamadas[-1][:2] == ("GET", "/v1/invitaciones/8/encuesta")
+
+
+def test_pantalla_de_respuesta_asistida(cliente, db):
+    _comercial(cliente, db)
+    r = cliente.get("/panel/contratos/5/invitaciones/8")
+    assert r.status_code == 200 and "Respuesta asistida: se marca y se analiza aparte" in r.text
+
+
+def test_vocabulario_real_del_hub(cliente, db):
+    _comercial(cliente, db)
+    html = cliente.get("/panel/contratos").text
+    js = cliente.get("/static/encuestas_panel.js").text
+    for texto in ("En espera por la regla de 14 días", "Hito registrado: la encuesta sale cuando se cumplan los 14 días",
+                  "Responder con el cliente", "'enviada', 'abierta'", "fallida", "abierta", "creada"):
+        assert texto in html, texto
+    assert "pendiente:" not in html
+    for motivo in ("ya_recordada:", "cerrada:", "retenida:", "hito_ya_registrado:", "sin_consentimiento:"):
+        assert motivo in js, motivo
+    assert "Array.isArray(res.datos.errores)" in js
