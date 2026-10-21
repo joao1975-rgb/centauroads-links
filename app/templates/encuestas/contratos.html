@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="es"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contratos · Centauro ADS</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&amp;display=swap">
+<link rel="stylesheet" href="/static/encuestas_panel.css">
+</head>
+<body><main class="caja">
+  <div class="arriba">
+    <div class="marca">Centauro ADS · Encuestas</div>
+    <nav class="nav" aria-label="Panel">
+      <a href="/static/email/compositor.html">Compositor</a>
+      <a href="/panel/equipo">Equipo</a>
+      <a href="/panel/salir">Salir</a>
+    </nav>
+  </div>
+  <h1>Contratos</h1>
+  <p class="sub">Registra cada contratación, también las que ya están en curso, y completa su etapa inicial y la
+     ficha de Instagram de la marca.</p>
+
+  <h2 id="t-pendientes">Por completar</h2>
+  <p id="estado-lista" class="estado" role="status">Cargando…</p>
+  <div id="lista" aria-labelledby="t-pendientes"></div>
+
+  <h2 id="t-alta">Registrar contrato</h2>
+  <form id="alta" aria-labelledby="t-alta">
+    <div class="campo">
+      <label for="empresa">Empresa</label>
+      <input id="empresa" required maxlength="200" autocomplete="organization">
+    </div>
+    <fieldset>
+      <legend>Responsable del anunciante</legend>
+      <div class="campo">
+        <label for="r-nombre">Nombre</label>
+        <input id="r-nombre" required maxlength="200" autocomplete="off">
+      </div>
+      <div class="rejilla">
+        <div class="campo">
+          <label for="r-correo">Correo <span class="ayuda">(opcional)</span></label>
+          <input id="r-correo" type="email" maxlength="254" autocomplete="off">
+        </div>
+        <div class="campo">
+          <label for="r-telefono">Teléfono <span class="ayuda">(opcional)</span></label>
+          <input id="r-telefono" type="tel" maxlength="40" autocomplete="off">
+        </div>
+      </div>
+    </fieldset>
+    <div class="rejilla">
+      <div class="campo">
+        <label for="tipo">Tipo</label>
+        <select id="tipo" required>
+          <option value="recurrente">Recurrente</option>
+          <option value="puntual">Puntual</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="anterior">Renueva el contrato nº <span class="ayuda">(solo si es una renovación)</span></label>
+        <input id="anterior" type="number" min="1" step="1" inputmode="numeric">
+      </div>
+      <div class="campo">
+        <label for="inicio">Inicio</label>
+        <input id="inicio" type="date" required aria-describedby="ayuda-inicio">
+        <span id="ayuda-inicio" class="ayuda">Si ya está en curso, pon la fecha real en que empezó.</span>
+      </div>
+      <div class="campo">
+        <label for="fin">Fin</label>
+        <input id="fin" type="date" required>
+      </div>
+      <div class="campo">
+        <label for="kommo">Lead de Kommo <span class="ayuda">(opcional)</span></label>
+        <input id="kommo" type="number" min="1" step="1" inputmode="numeric">
+      </div>
+    </div>
+
+    <fieldset>
+      <legend>Servicios contratados</legend>
+      <div id="servicios"></div>
+      <button type="button" id="mas-servicio">Añadir servicio</button>
+      <p class="ayuda">El periodo de cada servicio toma por defecto el del contrato.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Comunicaciones del servicio</legend>
+      <p class="ayuda">Léele este texto al responsable y marca la casilla solo si lo acepta. Si no lo acepta, el
+         contrato se registra igual, pero no le llegarán encuestas por enlace.</p>
+      <p id="consentimiento-texto" class="consentimiento">Cargando el texto…</p>
+      <label class="casilla"><input type="checkbox" id="acepta" aria-describedby="sin-aprobar">
+        <span>El responsable aceptó recibir las comunicaciones del servicio</span></label>
+      <p id="sin-aprobar" class="estado error" hidden>
+        Texto pendiente de aprobación del dueño: el contrato se registra sin consentimiento de servicio.</p>
+    </fieldset>
+
+    <button type="submit" class="principal" id="registrar" disabled>Registrar contrato</button>
+    <p id="estado-alta" class="estado" role="status" aria-live="polite"></p>
+  </form>
+  <p class="firma">Visibilidad que conecta · PHYGITAL DOOH + Digital</p>
+</main>
+<script src="/static/encuestas_panel.js"></script>
+<script>
+const FALTA = { inicio: ['Etapa inicial', 'Llenar etapa inicial'], ficha_ig: ['Ficha de Instagram', 'Llenar ficha de Instagram'] };
+const $ = (id) => document.getElementById(id);
+const envio = new Envio('/api/panel/contratos');  // la clave nace al abrir el formulario
+let catalogo = null;
+let nombres = {};
+
+function aviso(nodo, texto, tipo) {
+  nodo.textContent = texto;
+  nodo.className = 'estado' + (tipo ? ' ' + tipo : '');
+}
+
+function filaServicio() {
+  const fila = el('div', 'servicio');
+  const n = $('servicios').children.length + 1;
+  const campo = (etiqueta, control, clase) => {
+    const c = el('div', 'campo' + (clase ? ' ' + clase : ''));
+    control.id = 's' + n + '-' + etiqueta.toLowerCase().replace(/\W+/g, '');
+    const l = el('label', '', etiqueta);
+    l.htmlFor = control.id;
+    c.append(l, control);
+    return c;
+  };
+  const sel = el('select');
+  sel.required = true;
+  sel.appendChild(el('option', '', 'Elige un servicio')).value = '';
+  for (const s of (catalogo ? catalogo.servicios : [])) sel.appendChild(el('option', '', s.nombre)).value = s.codigo;
+  const ubic = el('input');
+  ubic.maxLength = 200;
+  ubic.placeholder = 'Pantalla o ubicación';
+  const desde = el('input');
+  desde.type = 'date';
+  desde.required = true;
+  desde.value = $('inicio').value;
+  const hasta = el('input');
+  hasta.type = 'date';
+  hasta.required = true;
+  hasta.value = $('fin').value;
+  const quitar = el('button', '', 'Quitar');
+  quitar.type = 'button';
+  quitar.setAttribute('aria-label', 'Quitar este servicio');
+  quitar.addEventListener('click', () => { if ($('servicios').children.length > 1) fila.remove(); });
+  fila.append(campo('Servicio', sel, 'ancho'), campo('Ubicación', ubic, 'ancho'), campo('Desde', desde),
+              campo('Hasta', hasta), quitar);
+  fila.datos = { sel, ubic, desde, hasta };
+  $('servicios').appendChild(fila);
+  return fila;
+}
+
+function cuerpoDelFormulario() {
+  const responsable = { nombre: $('r-nombre').value.trim() };
+  if ($('r-correo').value.trim()) responsable.correo = $('r-correo').value.trim();
+  if ($('r-telefono').value.trim()) responsable.telefono = $('r-telefono').value.trim();
+  const servicios = Array.from($('servicios').children, (f) => {
+    const s = { servicio: f.datos.sel.value, desde: f.datos.desde.value, hasta: f.datos.hasta.value };
+    if (f.datos.ubic.value.trim()) s.ubicacion = f.datos.ubic.value.trim();
+    return s;
+  });
+  const cuerpo = {
+    empresa: $('empresa').value.trim(), responsable, tipo: $('tipo').value,
+    inicio: $('inicio').value, fin: $('fin').value, servicios,
+    consentimiento_servicio: { aceptado: textoAprobado() && $('acepta').checked,
+                               version_texto: catalogo.consentimiento_servicio.version },
+  };
+  if ($('anterior').value) cuerpo.contrato_anterior_id = Number($('anterior').value);
+  if ($('kommo').value) cuerpo.kommo_lead_id = Number($('kommo').value);
+  return cuerpo;
+}
+
+// Mientras el dueño no apruebe el texto, nadie puede aceptarlo: se registra sin consentimiento de servicio.
+function textoAprobado() {
+  return catalogo.consentimiento_servicio.aprobado === true;
+}
+
+function revisarFechas(cuerpo) {
+  if (cuerpo.fin < cuerpo.inicio) return 'El fin no puede ser anterior al inicio.';
+  for (const s of cuerpo.servicios) {
+    if (s.hasta < s.desde) return 'En un servicio, «Hasta» es anterior a «Desde».';
+  }
+  return '';
+}
+
+$('alta').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  if (!catalogo || !$('alta').reportValidity()) return;
+  const cuerpo = cuerpoDelFormulario();
+  const problema = revisarFechas(cuerpo);
+  if (problema) { aviso($('estado-alta'), problema, 'error'); return; }
+  $('registrar').disabled = true;
+  aviso($('estado-alta'), 'Guardando…');
+  const res = await envio.enviar(cuerpo);
+  $('registrar').disabled = false;
+  if (!res.ok) {
+    const errores = res.datos && res.datos.errores;
+    aviso($('estado-alta'), errores ? errores.map((e) => ((e.campo || e.pregunta) ? (e.campo || e.pregunta) + ': ' : '')
+                                                         + motivo(e.motivo)).join(' · ')
+                                    : textoError(res), 'error');
+    return;
+  }
+  aviso($('estado-alta'), 'Contrato nº ' + res.datos.id + ' registrado. Ya aparece en «Por completar».', 'ok');
+  $('alta').reset();
+  $('servicios').replaceChildren();
+  filaServicio();
+  cargarLista();
+});
+
+$('mas-servicio').addEventListener('click', () => filaServicio().datos.sel.focus());
+for (const [id, campo] of [['inicio', 'desde'], ['fin', 'hasta']]) {
+  $(id).addEventListener('change', () => {
+    for (const f of $('servicios').children) if (!f.datos[campo].value) f.datos[campo].value = $(id).value;
+  });
+}
+
+function tarjeta(c) {
+  const t = el('article', 'tarjeta');
+  t.appendChild(el('h3', '', c.empresa));
+  const responsable = c.responsable && typeof c.responsable === 'object' ? c.responsable.nombre : c.responsable;
+  const meta = ['Nº ' + c.id, c.tipo === 'puntual' ? 'Puntual' : 'Recurrente', fecha(c.inicio) + ' – ' + fecha(c.fin)];
+  if (responsable) meta.push('Responsable: ' + responsable);
+  if (c.vendedor) meta.push('Vendedor: ' + c.vendedor);
+  if (c.contrato_anterior_id) meta.push('Renueva el nº ' + c.contrato_anterior_id);
+  t.appendChild(el('div', 'meta', meta.join(' · ')));
+  const ul = el('ul');
+  for (const s of c.servicios || []) {
+    ul.appendChild(el('li', '', (nombres[s.servicio] || s.servicio) + (s.ubicacion ? ' — ' + s.ubicacion : '')
+                                + ' (' + fecha(s.desde) + ' – ' + fecha(s.hasta) + ')'));
+  }
+  t.appendChild(ul);
+  const acciones = el('div', 'acciones');
+  for (const f of c.falta || []) {
+    if (!FALTA[f]) continue;
+    acciones.appendChild(el('span', 'chip', 'Falta: ' + FALTA[f][0]));
+  }
+  for (const f of c.falta || []) {
+    if (!FALTA[f]) continue;
+    const a = el('a', 'boton', FALTA[f][1]);
+    a.href = '/panel/contratos/' + encodeURIComponent(c.id) + '/' + f;
+    acciones.appendChild(a);
+  }
+  t.appendChild(acciones);
+  return t;
+}
+
+async function cargarLista() {
+  const res = await pedir('/api/panel/contratos');
+  $('lista').replaceChildren();
+  if (!res.ok) { aviso($('estado-lista'), textoError(res), 'error'); return; }
+  const contratos = res.datos.contratos || [];
+  aviso($('estado-lista'), contratos.length ? contratos.length + ' por completar'
+                                            : 'Todos los contratos activos tienen su etapa inicial y su ficha.');
+  for (const c of contratos) $('lista').appendChild(tarjeta(c));
+}
+
+async function cargarCatalogo() {
+  const res = await pedir('/api/panel/encuestas/catalogo');
+  if (!res.ok || !res.datos.consentimiento_servicio) {
+    aviso($('consentimiento-texto'), 'No se pudo cargar el texto del consentimiento: ' + textoError(res)
+                                     + ' Sin él no se puede registrar el contrato.', 'error');
+    return;
+  }
+  catalogo = res.datos;
+  nombres = Object.fromEntries((catalogo.servicios || []).map((s) => [s.codigo, s.nombre]));
+  $('consentimiento-texto').textContent = catalogo.consentimiento_servicio.texto;
+  $('consentimiento-texto').className = 'consentimiento';
+  if (!textoAprobado()) {
+    $('acepta').checked = false;
+    $('acepta').disabled = true;
+    $('sin-aprobar').hidden = false;
+  }
+  filaServicio();
+  $('registrar').disabled = false;
+}
+
+cargarCatalogo().then(cargarLista);
+</script>
+</body></html>

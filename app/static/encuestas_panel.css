@@ -1,0 +1,84 @@
+/* Pantallas de encuestas del panel (spec 007). Paleta oficial de Centauro ADS; Montserrat 700/800 en titulares. */
+:root {
+  color-scheme: dark;
+  --negro: #0F0E13; --tinta: #16141D; --borde: #2E2838; --texto: #EEEDF2; --tenue: #A39CB0;
+  --morado: #85439A; --morado-claro: #B98BCB; --naranja: #F79131; --mal: #FF8A80; --bien: #8BD7A4;
+  --titulos: Montserrat, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--negro); color: var(--texto);
+       font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+.caja { max-width: 880px; margin: 0 auto; padding: 24px 16px 72px; }
+.arriba { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.marca { font: 800 11px/1 var(--titulos); letter-spacing: .24em; text-transform: uppercase; color: var(--morado-claro); }
+nav.nav { display: flex; gap: 16px; font-size: 13px; flex-wrap: wrap; }
+nav.nav a { color: var(--tenue); text-underline-offset: 3px; }
+nav.nav a:hover { color: var(--texto); }
+h1 { font: 800 30px/1.15 var(--titulos); letter-spacing: -.02em; margin: 22px 0 6px; }
+h2 { font: 700 19px/1.3 var(--titulos); margin: 40px 0 12px; color: var(--morado-claro); }
+h3 { font: 700 17px/1.3 var(--titulos); margin: 0 0 4px; }
+p.sub { color: var(--tenue); margin: 0 0 8px; font-size: 14px; max-width: 64ch; }
+a { color: var(--naranja); }
+:focus-visible { outline: 2px solid var(--naranja); outline-offset: 2px; }
+
+.tarjeta { border: 1px solid var(--borde); border-radius: 12px; padding: 18px; margin: 0 0 14px; background: var(--tinta); }
+.meta { color: var(--tenue); font-size: 13px; }
+.tarjeta ul { margin: 8px 0; padding-left: 18px; font-size: 14px; }
+.chip { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+        border-radius: 99px; padding: 2px 10px; background: #3A2A12; color: var(--naranja); }
+.acciones { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+a.boton { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px; border-radius: 8px;
+          background: var(--borde); color: var(--texto); font-weight: 700; text-decoration: none; }
+a.boton:hover { background: #3A3346; }
+
+label, legend { font-weight: 600; font-size: 14px; }
+.campo { display: flex; flex-direction: column; gap: 4px; margin: 0 0 14px; }
+.ayuda { color: var(--tenue); font-size: 13px; font-weight: 400; }
+.rejilla { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+input, select, textarea { font: inherit; background: var(--negro); color: var(--texto); border: 1px solid var(--borde);
+                          border-radius: 8px; padding: 9px 11px; min-height: 44px; width: 100%; }
+textarea { min-height: 110px; resize: vertical; }
+input[type=checkbox], input[type=radio] { width: auto; min-height: 0; accent-color: var(--morado); }
+fieldset { border: 1px solid var(--borde); border-radius: 12px; padding: 14px 16px 6px; margin: 0 0 16px; background: var(--tinta); }
+legend { padding: 0 6px; }
+button { font: inherit; font-weight: 700; border: 0; border-radius: 8px; padding: 10px 18px; min-height: 44px;
+         cursor: pointer; background: var(--borde); color: var(--texto); }
+button.principal { background: var(--morado); color: #fff; }
+button.principal:hover { background: #9651AD; }
+button:disabled { opacity: .5; cursor: default; }
+.servicio { display: grid; grid-template-columns: 2fr 1.4fr 1fr 1fr auto; gap: 8px; align-items: end; margin: 0 0 10px; }
+.servicio label { font-size: 12px; }
+.consentimiento { white-space: pre-line; background: var(--negro); border-radius: 8px; padding: 12px; font-size: 14px;
+                  border-left: 3px solid var(--morado); margin: 0 0 10px; }
+.casilla { display: flex; gap: 10px; align-items: flex-start; font-weight: 600; margin: 0 0 10px; }
+.casilla input { margin-top: 5px; width: 18px; height: 18px; }
+
+/* Preguntas: cada opción es un botón (radio o casilla nativos: teclado y lector de pantalla gratis). */
+.pregunta.invalida { border-color: var(--mal); }
+.codigo { color: var(--tenue); font-size: 12px; font-weight: 400; margin-left: 6px; }
+.opciones { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.opciones.lista { flex-direction: column; }
+.opcion { position: relative; display: flex; }
+.opcion input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.opcion span { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border-radius: 8px;
+               border: 1px solid var(--borde); background: var(--negro); cursor: pointer; font-size: 14px; }
+.opcion span b { color: var(--morado-claro); }
+.opcion input:checked + span { background: var(--morado); border-color: var(--morado); color: #fff; }
+.opcion input:checked + span b { color: #fff; }
+.opcion input:focus-visible + span { outline: 2px solid var(--naranja); outline-offset: 2px; }
+.opcion input:disabled + span { opacity: .45; cursor: default; }
+.aparte { border-top: 1px dashed var(--borde); padding-top: 10px; margin-bottom: 10px; }
+
+.estado { color: var(--tenue); font-size: 14px; min-height: 1.6em; }
+.estado.error, .errores { color: var(--mal); }
+.estado.ok { color: var(--bien); }
+.errores { font-size: 14px; }
+.firma { margin-top: 56px; color: var(--tenue); font-size: 12px; letter-spacing: .04em; }
+
+@media (max-width: 640px) {
+  .rejilla { grid-template-columns: 1fr; }
+  .servicio { grid-template-columns: 1fr 1fr; }
+  .servicio .ancho { grid-column: 1 / -1; }
+  .opciones:not(.lista) .opcion { flex: 1 1 100%; }
+  h1 { font-size: 26px; }
+}
