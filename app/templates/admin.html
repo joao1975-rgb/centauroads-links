@@ -566,6 +566,16 @@
                 <option value="general">🔗 General</option>
             </select>
         </div>
+        <div class="form-group" style="margin-bottom:0.75rem;">
+            <label>Enlace principal con huella</label>
+            <label style="display:flex;align-items:center;gap:0.5rem;font-weight:400;text-transform:none;letter-spacing:0;">
+                <input type="checkbox" id="editClickId" style="width:auto;"> Agregar click_id
+            </label>
+            <label style="display:flex;align-items:center;gap:0.5rem;font-weight:400;text-transform:none;letter-spacing:0;">
+                <input type="checkbox" id="editFingerprint" style="width:auto;"> Agregar fingerprint (huella)
+            </label>
+            <small style="color:var(--text-dim);display:block;margin-top:0.35rem;">Al abrir el enlace corto se carga una página que calcula estos valores y los agrega al destino. Los robots de vista previa (WhatsApp, Facebook, Google) siguen yendo directo.</small>
+        </div>
         <div class="actions-row">
             <button class="btn-cancel" onclick="closeEditModal()">Cancelar</button>
             <button class="btn-save" onclick="saveEdit()">Guardar</button>
@@ -771,6 +781,8 @@ function openEditModal(link) {
     document.getElementById('editUrl').value = link.target_url;
     document.getElementById('editDesc').value = link.description;
     document.getElementById('editCategory').value = link.category;
+    document.getElementById('editClickId').checked = !!link.calcula_click_id;
+    document.getElementById('editFingerprint').checked = !!link.calcula_fingerprint;
     document.getElementById('editModal').classList.add('open');
 }
 function closeEditModal() {
@@ -783,6 +795,8 @@ async function saveEdit() {
         target_url: document.getElementById('editUrl').value,
         description: document.getElementById('editDesc').value,
         category: document.getElementById('editCategory').value,
+        calcula_click_id: document.getElementById('editClickId').checked,
+        calcula_fingerprint: document.getElementById('editFingerprint').checked,
     };
     try {
         const res = await fetch(`${API}/links/${id}`, {
@@ -851,7 +865,7 @@ function renderTable() {
         return `
         <tr class="${urlCounts[l.target_url] > 1 ? 'duplicate-row' : ''}">
             <td class="slug-cell">
-                <a href="/${escAttr(encodeURI(l.slug))}" target="_blank">/${esc(l.slug)}</a>
+                <a href="/${escAttr(encodeURI(l.slug))}" target="_blank">/${esc(l.slug)}</a>${huellaEtiqueta(l)}
             </td>
             <td>${esc(l.name)}</td>
             <td><span class="badge cat">${icon} ${esc(l.category)}</span></td>
@@ -880,6 +894,13 @@ function renderTable() {
 // ─────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────
+function huellaEtiqueta(l) {
+    const partes = [];
+    if (l.calcula_click_id) partes.push('click_id');
+    if (l.calcula_fingerprint) partes.push('fingerprint');
+    if (!partes.length) return '';
+    return ` <small style="color:var(--text-dim);font-size:0.7rem;white-space:nowrap;" title="El enlace corto calcula y agrega estos valores al destino">+ ${esc(partes.join(' + '))}</small>`;
+}
 function updatePreview() {
     const slug = document.getElementById('fSlug').value.trim().toLowerCase();
     const preview = document.getElementById('slugPreview');
