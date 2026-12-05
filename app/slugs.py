@@ -40,7 +40,7 @@ def valida_slug(slug: str, reservados: frozenset) -> Optional[str]:
     """None si el slug vale; si no, el mensaje (en español) de por qué no."""
     if len(slug) > LARGO_MAXIMO:
         return f"El slug es demasiado largo: el máximo es {LARGO_MAXIMO} caracteres."
-    if not SLUG_RE.match(slug):
+    if not SLUG_RE.fullmatch(slug):
         return MENSAJE_FORMA
     tramos = slug.split("/")
     if tramos[0] in reservados:
@@ -60,6 +60,6 @@ def sin_barra_final(slug: str, existe) -> Optional[str]:
     limpio = slug.strip("/")
     if not limpio or "\\" in limpio:
         return None
-    if SLUG_RE.match(limpio) or existe(limpio):
+    if SLUG_RE.fullmatch(limpio) or existe(limpio):
         return limpio
     return None

@@ -300,3 +300,11 @@ def test_barra_final_de_un_slug_antiguo_fuera_de_la_regla(cliente):
     r = cliente.get("/Antiguo_Slug/", follow_redirects=False)
     assert r.status_code == 307 and r.headers["location"] == "/Antiguo_Slug"
     assert cliente.get("/Antiguo_Slug", follow_redirects=False).status_code == 307
+
+
+@pytest.mark.parametrize("slug", ["abc\n", "a/b\n", "abc\r\n", "\nabc"])
+def test_slug_con_salto_de_linea_se_rechaza(cliente, admin, slug):
+    """`$` en una expresión regular de Python acepta un salto de línea al final: la regla usa fullmatch."""
+    malo = {"slug": slug, "target_url": "https://ejemplo.test/salto-%d" % len(slug) + slug.strip().replace("/", "-"),
+            "name": "salto", "category": "general"}
+    assert cliente.post("/api/links", json=malo, headers=admin).status_code == 422
