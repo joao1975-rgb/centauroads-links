@@ -270,7 +270,7 @@ un administrador sin programar (especificación 005); los comerciales lo ven sin
 | `/p/{slug}` | Enlace propio de una entrega: tarjeta para WhatsApp y robots, redirección a Canva para personas | público |
 | `/p/{slug}/{espacio}` | Enlace propio de un espacio de la entrega (010): su tarjeta para WhatsApp; las personas van a su presentación | público |
 | `/admin` | Panel del acortador | clave `X-Admin-Key` |
-| `/{slug}` | Enlace corto → destino | público |
+| `/{slug}` | Enlace corto → destino; el slug puede tener varios tramos (`a/b/c`, 013) | público |
 | `/c/{slug}` | El mismo enlace corto, pero abre el destino con `?click_id=` y `fingerprint=`, y reenvía los parámetros de la llamada (ver abajo) | público |
 | `/health` | Estado del servicio | público |
 
@@ -330,6 +330,21 @@ curl -X POST "http://localhost:8005/api/links" -H "X-Admin-Key: $ADMIN_KEY" \
 ```
 
 Categorías: `propuesta`, `presentacion`, `video`, `portafolio`, `campaña`, `general`.
+
+### Reglas del slug (013)
+
+El slug puede tener **varios tramos separados por `/`**: `links.centauroads.com/clientes/colgate/propuesta`
+funciona igual que un enlace de un tramo (307 directo, clic, estadísticas, `/c/...` y `/deliver`).
+
+- Minúsculas, números y guiones en cada tramo; cada tramo empieza y termina en letra o número.
+- De 1 a 5 tramos y hasta 100 caracteres. Sin `/` al principio ni al final, ni dos seguidas.
+- El primer tramo no puede ser una ruta del sistema (`admin`, `api`, `c`, `p`, `panel`, `media`,
+  `static`, `health`, `docs`, `redoc`, `openapi.json`, `favicon.ico`, `m`, `e`). La lista se calcula
+  de las rutas reales de la aplicación (`app/slugs.py`).
+- El último tramo no puede ser `ir` ni `deliver`.
+- Con barra final (`/vallas/`) se redirige a la dirección sin barra, como siempre.
+
+Detalle y razones en `specs/013-slug-con-rutas/`.
 
 Por cada clic se registran IP, navegador, procedencia y fecha; se consultan en `/api/links/{id}/stats`.
 
