@@ -378,6 +378,19 @@ el destino con `?click_id=<valor>&fingerprint=<huella>`:
   las que recoge `qr-tracking` en `/tracking`, quitando las que cambian entre visitas.
 - En Meta Ads, el enlace del anuncio es el de `/c/`: Meta le añade el `fbclid` solo.
 
+#### Enlace principal con huella (opcional, por enlace)
+
+En «Editar enlace» → **Enlace principal con huella** se puede encender «Agregar click_id» y/o
+«Agregar fingerprint (huella)». Con alguna encendida, el enlace corto normal `/{slug}` carga la misma
+página que `/c/{slug}` y abre el destino agregando solo lo encendido (`click_id`, `fingerprint` o ambos).
+
+- Apagado por defecto: sin tocar nada, `/{slug}` es el 307 directo de siempre.
+- Los robots de vista previa (WhatsApp, Facebook, Google, Bing, Telegram…) siguen yendo directo con 307.
+- El clic se cuenta al pasar por `/c/{slug}/ir?desde=enlace` y guarda siempre los dos valores calculados.
+- La página suma cerca de 1 s. Sin JavaScript, el destino se abre igual.
+- API: `calcula_click_id` y `calcula_fingerprint` en `PUT /api/links/{id}` y en la respuesta.
+  Detalle en `specs/014-enlace-principal-huella/`.
+
 ---
 
 ## Seguridad
