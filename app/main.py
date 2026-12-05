@@ -400,8 +400,8 @@ async def link_stats(
         ],
     )
 
-@app.post("/api/links/{slug}/deliver")
-@app.get("/api/links/{slug}/deliver")
+@app.post("/api/links/{slug:path}/deliver")
+@app.get("/api/links/{slug:path}/deliver")
 async def register_delivery(
     slug: str,
     request: Request,

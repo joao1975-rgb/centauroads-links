@@ -168,3 +168,95 @@ def test_rutas_del_sistema_intactas(cliente):
     assert cliente.get("/admin").status_code == 200
     assert cliente.get("/panel/entrar").status_code == 200
     assert cliente.get("/static/click-id.js").status_code == 200
+
+
+# --- Tarea 3: click_id (/c/) y registro de entrega (/deliver) -------------------------
+
+from app import models  # noqa: E402
+from app.database import SessionLocal  # noqa: E402
+
+FBC = "fb.1.1700000000000.IwAR_prueba"
+
+
+def _clic_guardado(slug):
+    s = SessionLocal()
+    try:
+        link = s.query(models.Link).filter(models.Link.slug == slug).one()
+        clic = s.query(models.Click).filter(models.Click.link_id == link.id).order_by(models.Click.id.desc()).first()
+        return link.click_count, clic and (clic.click_id, clic.referer)
+    finally:
+        s.close()
+
+
+def test_c_varios_tramos_sirve_la_pagina(cliente, admin):
+    _crear_ok(cliente, admin, "clientes/pagina/propuesta")
+    r = cliente.get("/c/clientes/pagina/propuesta", follow_redirects=False)
+    assert r.status_code == 200
+    assert 'data-ir="/c/clientes/pagina/propuesta/ir"' in r.text
+
+
+def test_c_varios_tramos_cuenta_el_clic(cliente, admin):
+    link = _crear_ok(cliente, admin, "clientes/cuenta/propuesta")
+    r = cliente.get("/c/clientes/cuenta/propuesta/ir",
+                    params={"click_id": FBC, "q": "utm_source=ig"}, follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"].startswith(link["target_url"])
+    assert "utm_source=ig" in r.headers["location"] and "click_id=" in r.headers["location"]
+    cuenta, (click_id, _) = _clic_guardado("clientes/cuenta/propuesta")
+    assert cuenta == 1 and click_id == FBC
+
+
+def test_c_referer_propio_se_reemplaza(cliente, admin):
+    _crear_ok(cliente, admin, "clientes/referer/propuesta")
+    cliente.get("/c/clientes/referer/propuesta/ir",
+                params={"click_id": FBC, "ref": "https://instagram.com/"},
+                headers={"referer": "http://testserver/c/clientes/referer/propuesta"},
+                follow_redirects=False)
+    assert _clic_guardado("clientes/referer/propuesta")[1][1] == "https://instagram.com/"
+
+
+def test_c_un_tramo_sigue_igual(cliente, admin):
+    _crear_ok(cliente, admin, "c-un-tramo")
+    assert 'data-ir="/c/c-un-tramo/ir"' in cliente.get("/c/c-un-tramo").text
+    assert cliente.get("/c/c-un-tramo/ir", follow_redirects=False).status_code == 307
+
+
+def test_c_inexistente_404(cliente):
+    assert cliente.get("/c/no/existe/nada").status_code == 404
+    assert cliente.get("/c/no/existe/nada/ir").status_code == 404
+
+
+def test_c_barra_final_redirige(cliente, admin):
+    _crear_ok(cliente, admin, "c-con-barra")
+    r = cliente.get("/c/c-con-barra/", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"].endswith("/c/c-con-barra")
+
+
+def _entregas(slug):
+    s = SessionLocal()
+    try:
+        link = s.query(models.Link).filter(models.Link.slug == slug).one()
+        return [d.channel for d in s.query(models.Delivery).filter(models.Delivery.link_id == link.id)]
+    finally:
+        s.close()
+
+
+def test_deliver_varios_tramos(cliente, admin):
+    _crear_ok(cliente, admin, "clientes/entrega/propuesta")
+    for metodo in (cliente.post, cliente.get):
+        r = metodo("/api/links/clientes/entrega/propuesta/deliver?channel=wifi", headers=admin)
+        assert r.status_code == 200, r.text
+    assert _entregas("clientes/entrega/propuesta") == ["wifi", "wifi"]
+
+
+def test_deliver_un_tramo_y_sin_clave(cliente, admin):
+    _crear_ok(cliente, admin, "entrega-simple")
+    assert cliente.post("/api/links/entrega-simple/deliver", headers=admin).status_code == 200
+    assert cliente.post("/api/links/entrega-simple/deliver").status_code == 401
+    assert cliente.post("/api/links/no/existe/deliver", headers=admin).status_code == 404
+
+
+def test_stats_y_borrado_por_id_siguen_igual(cliente, admin):
+    link = _crear_ok(cliente, admin, "clientes/stats/propuesta")
+    assert cliente.get(f"/api/links/{link['id']}/stats", headers=admin).status_code == 200
+    assert cliente.delete(f"/api/links/{link['id']}", headers=admin).status_code == 200

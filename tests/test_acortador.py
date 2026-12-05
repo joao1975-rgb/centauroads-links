@@ -180,7 +180,7 @@ def test_las_rutas_del_acortador_siguen_todas_presentes():
     esperadas = {
         "/health", "/admin", "/", "/{slug:path}",
         "/api/links", "/api/links/{link_id}", "/api/links/{link_id}/stats",
-        "/api/links/{slug}/deliver",
+        "/api/links/{slug:path}/deliver",
         "/api/superadmin/login", "/api/superadmin/change",
     }
     faltan = esperadas - rutas
