@@ -260,3 +260,19 @@ def test_stats_y_borrado_por_id_siguen_igual(cliente, admin):
     link = _crear_ok(cliente, admin, "clientes/stats/propuesta")
     assert cliente.get(f"/api/links/{link['id']}/stats", headers=admin).status_code == 200
     assert cliente.delete(f"/api/links/{link['id']}", headers=admin).status_code == 200
+
+
+# --- Tarea 4: el panel /admin ---------------------------------------------------------
+
+def test_admin_muestra_ayuda_de_barra(cliente):
+    html = cliente.get("/admin").text
+    assert "Puedes usar / para rutas: clientes/colgate/propuesta" in html
+    assert 'placeholder="clientes/colgate/propuesta"' in html
+
+
+def test_admin_escapa_el_slug_en_la_tabla(cliente):
+    html = cliente.get("/admin").text
+    # el slug ya no se pega crudo en el HTML ni en el onclick de la tabla
+    assert "copyLink('${l.slug}')" not in html
+    assert 'href="/${l.slug}"' not in html
+    assert "data-slug=" in html
