@@ -28,6 +28,9 @@ class Link(Base):
     click_count = Column(Integer, default=0)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     last_clicked_at = Column(DateTime, nullable=True)
+    # Enlace principal con huella (014). NULL = apagado: /{slug} sigue siendo el 307 directo.
+    calcula_click_id = Column(Boolean, nullable=True)
+    calcula_fingerprint = Column(Boolean, nullable=True)
 
     clicks = relationship("Click", back_populates="link", cascade="all, delete-orphan")
     deliveries = relationship("Delivery", back_populates="link", cascade="all, delete-orphan")
