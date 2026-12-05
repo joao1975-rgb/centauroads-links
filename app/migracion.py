@@ -31,6 +31,11 @@ log = logging.getLogger("centaurads.migracion")
 # TODAS sin NOT NULL y sin DEFAULT: en SQLite eso convierte el ALTER en una operación de
 # metadatos, sin reescribir la tabla, que es lo que la hace segura sobre datos reales.
 COLUMNAS_NUEVAS = {
+    # Enlace principal con huella (014). Nulas = apagado, el 307 directo de siempre.
+    "links": [
+        ("calcula_click_id", "BOOLEAN"),
+        ("calcula_fingerprint", "BOOLEAN"),
+    ],
     "clicks": [
         ("contact_token", "VARCHAR(64)"),
         # El enlace con click_id, /c/<slug>. Nulas en los clics anteriores y en los de /{slug}.

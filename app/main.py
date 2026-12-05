@@ -122,7 +122,7 @@ app.include_router(router_catalogo)
 app.include_router(router_textos)
 
 # /c/<slug>: el mismo enlace corto, pero abre el destino con ?click_id= (fbc de Meta o huella).
-from .click_id import router as router_click_id  # noqa: E402
+from .click_id import router as router_click_id, es_robot, pagina_click_id  # noqa: E402
 app.include_router(router_click_id)
 
 # Primero se entra, luego se usa la herramienta. El compositor es un fichero estatico y se
@@ -341,6 +341,10 @@ async def update_link(
         link.category = payload.category
     if payload.is_active is not None:
         link.is_active = payload.is_active
+    if payload.calcula_click_id is not None:
+        link.calcula_click_id = payload.calcula_click_id
+    if payload.calcula_fingerprint is not None:
+        link.calcula_fingerprint = payload.calcula_fingerprint
 
     db.commit()
     db.refresh(link)
@@ -461,6 +465,11 @@ async def redirect_to_target(slug: str, request: Request, db: Session = Depends(
 
     if not link:
         raise HTTPException(status_code=404, detail="Enlace no encontrado")
+
+    # Enlace principal con huella (014): si el dueño lo activó, se sirve la página que calcula
+    # click_id/fingerprint (el clic lo cuenta /c/<slug>/ir). Los robots de vista previa siguen directo.
+    if (link.calcula_click_id or link.calcula_fingerprint) and not es_robot(request.headers.get("user-agent")):
+        return pagina_click_id(request, slug, request.query_params.get("fbclid"), desde="enlace")
 
     # Registrar clic
     # Extraer la IP real a traves del proxy Traefik o usar la Conexion Directa

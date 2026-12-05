@@ -12,8 +12,10 @@ Es la misma dirección corta, con `/c/` delante. Funciona en dos pasos:
 El clic se cuenta en el paso 2: así se guarda con lo que se calculó, y los robots que solo leen la
 página (vistas previas de WhatsApp, buscadores) no inflan las estadísticas.
 
-Va aparte del redirect de siempre, `/{slug}`, que no se toca (constitución, principio I): ese sigue
-siendo un 307 directo. Quien quiera el click_id usa `/c/<slug>`; los enlaces ya impresos no cambian.
+Va aparte del redirect de siempre, `/{slug}`, que sigue siendo un 307 directo (constitución,
+principio I), salvo en los enlaces cuyo dueño activó «enlace principal con huella» (014): ahí `/{slug}`
+sirve esta misma página (con `?desde=enlace`) a los navegadores y agrega solo lo que se activó. Los
+robots de vista previa siguen yendo directo. Los enlaces ya impresos no cambian si no se activa.
 """
 
 import os
@@ -40,6 +42,20 @@ FBCLID_VALIDO = re.compile(r"^[A-Za-z0-9_-]{1,500}$")
 # Lo que el script puede mandar. Cualquier otra cosa no se guarda ni se reenvía.
 FBC_VALIDO = re.compile(r"^fb\.\d\.\d{1,16}\.[A-Za-z0-9_-]{1,500}$")
 HUELLA_VALIDA = re.compile(r"^fp\.[0-9a-f]{28}$")
+
+
+# Robots de vista previa y buscadores: no ejecutan el script, así que `/{slug}` los manda directo.
+ROBOTS = re.compile(
+    r"facebookexternalhit|facebot|whatsapp|twitterbot|slackbot|telegrambot|linkedinbot|discordbot|"
+    r"googlebot|adsbot-google|google-inspectiontool|bingbot|applebot|skypeuripreview|pinterest|"
+    r"redditbot|embedly|iframely|vkshare",
+    re.IGNORECASE,
+)
+
+
+def es_robot(user_agent: Optional[str]) -> bool:
+    """True si el User-Agent es de una vista previa o un buscador."""
+    return bool(user_agent and ROBOTS.search(user_agent))
 
 
 def fbc_de(fbclid: Optional[str], ahora_ms: Optional[int] = None) -> Optional[str]:
@@ -116,6 +132,26 @@ def _enlace_activo(db: Session, slug: str) -> models.Link:
     return link
 
 
+def pagina_click_id(request: Request, slug: str, fbclid: Optional[str] = None, desde: Optional[str] = None):
+    """
+    La página que calcula click_id y fingerprint y sigue a `/c/<slug>/ir`. La usan `/c/<slug>` y el
+    enlace principal `/{slug}` (con `desde="enlace"`, cuando el dueño lo activó). No cuenta el clic.
+    """
+    ir = f"/c/{quote(slug, safe='/')}/ir" + (f"?desde={desde}" if desde else "")
+    # Sin JavaScript no hay huella; con fbclid, el fbc sí se puede calcular aquí. Los parámetros de
+    # la llamada viajan enteros en `q` (el script hace lo mismo con location.search).
+    fbc = fbc_de(fbclid)
+    valores = {"click_id": fbc, "q": request.url.query}
+    extra = urlencode({k: v for k, v in valores.items() if v})
+    sin_js = ir + ("&" if "?" in ir else "?") + extra if extra else ir
+
+    respuesta = templates.TemplateResponse(request, "click_id.html", {"ir": ir, "ir_sin_js": sin_js})
+    # Cada visita calcula sus propios valores: que ningún navegador ni proxy guarde la página.
+    respuesta.headers["Cache-Control"] = "no-store"
+    respuesta.headers["X-Robots-Tag"] = "noindex"
+    return respuesta
+
+
 # `/ir` va ANTES que la página: con `:path`, /c/a/b/ir se leería como el slug «a/b/ir».
 @router.get("/c/{slug:path}/ir", include_in_schema=False)
 async def ir_al_destino(
@@ -125,6 +161,7 @@ async def ir_al_destino(
     fingerprint: Optional[str] = Query(None),
     ref: Optional[str] = Query(None),
     q: Optional[str] = Query(None),
+    desde: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
     link = _enlace_activo(db, slug)
@@ -132,7 +169,7 @@ async def ir_al_destino(
     # Aquí la cabecera Referer es la propia página /c/<slug>; la procedencia real (Instagram, un
     # anuncio…) la vio esa página y la manda el script en `ref`. Sin ella, no hay procedencia.
     referer = request.headers.get("referer", "")
-    if unquote(urlparse(referer).path) == f"/c/{slug}":
+    if unquote(urlparse(referer).path) in (f"/c/{slug}", f"/{slug}"):
         referer = (ref or "")[:1000]
 
     # El clic cuenta igual que en /{slug} (mismas estadísticas, mismo panel) y además guarda los dos.
@@ -148,8 +185,15 @@ async def ir_al_destino(
     link.last_clicked_at = datetime.now(timezone.utc)
     db.commit()
 
+    # Desde el enlace principal (/{slug}) solo se agrega lo que el dueño activó; la medición guarda ambos.
+    # Desde /c/<slug>, como siempre, los dos.
+    agrega_cid, agrega_huella = cid, huella
+    if desde == "enlace":
+        agrega_cid = cid if link.calcula_click_id else None
+        agrega_huella = huella if link.calcula_fingerprint else None
+
     # `q` = los parámetros con los que se llamó a /c/<slug> (utm_*, fbclid…): se reenvían al destino.
-    destino = destino_final(link.target_url, parametros_a_reenviar(q), cid, huella)
+    destino = destino_final(link.target_url, parametros_a_reenviar(q), agrega_cid, agrega_huella)
     respuesta = RedirectResponse(url=destino, status_code=307)
     respuesta.headers["Cache-Control"] = "no-store"
     respuesta.headers["X-Robots-Tag"] = "noindex"
@@ -171,15 +215,4 @@ async def enlace_con_click_id(
         return RedirectResponse(url="/c/" + limpio + ("?" + request.url.query if request.url.query else ""),
                                 status_code=307)
     _enlace_activo(db, slug)
-    ir = f"/c/{quote(slug, safe='/')}/ir"
-    # Sin JavaScript no hay huella; con fbclid, el fbc sí se puede calcular aquí. Los parámetros de
-    # la llamada viajan enteros en `q` (el script hace lo mismo con location.search).
-    fbc = fbc_de(fbclid)
-    valores = {"click_id": fbc, "q": request.url.query}
-    sin_js = ir + "?" + urlencode({k: v for k, v in valores.items() if v}) if any(valores.values()) else ir
-
-    respuesta = templates.TemplateResponse(request, "click_id.html", {"ir": ir, "ir_sin_js": sin_js})
-    # Cada visita calcula sus propios valores: que ningún navegador ni proxy guarde la página.
-    respuesta.headers["Cache-Control"] = "no-store"
-    respuesta.headers["X-Robots-Tag"] = "noindex"
-    return respuesta
+    return pagina_click_id(request, slug, fbclid)

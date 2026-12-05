@@ -2,7 +2,7 @@
 Schemas Pydantic — validación de datos de entrada/salida
 """
 
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, HttpUrl, field_validator
 from typing import Optional
 from datetime import datetime
 
@@ -25,6 +25,8 @@ class LinkUpdate(BaseModel):
     description: Optional[str] = None
     category: Optional[str] = None
     is_active: Optional[bool] = None
+    calcula_click_id: Optional[bool] = None
+    calcula_fingerprint: Optional[bool] = None
 
 
 class LinkOut(BaseModel):
@@ -38,6 +40,13 @@ class LinkOut(BaseModel):
     click_count: int
     created_at: datetime
     last_clicked_at: Optional[datetime] = None
+    calcula_click_id: bool = False
+    calcula_fingerprint: bool = False
+
+    @field_validator("calcula_click_id", "calcula_fingerprint", mode="before")
+    @classmethod
+    def _nulo_es_apagado(cls, v):
+        return bool(v)
 
     class Config:
         from_attributes = True
