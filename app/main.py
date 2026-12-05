@@ -21,7 +21,7 @@ from .database import engine, get_db, Base, SessionLocal
 from . import models, schemas
 from .migracion import migrar
 from .auth import superadmin
-from .slugs import valida_slug, primeros_tramos_reservados
+from .slugs import valida_slug, primeros_tramos_reservados, sin_barra_final
 
 # ---------------------------------------------------------------------------
 # Crear tablas y poner el esquema al día
@@ -447,10 +447,12 @@ async def redirect_to_target(slug: str, request: Request, db: Session = Depends(
     # Con `:path` la barra final llega dentro del slug. Antes `/abc/` daba 307 a `/abc`: se conserva,
     # sin tocar la base ni contar clic. Una sola barra inicial para no abrir una redirección a otro sitio.
     if slug.endswith("/"):
-        limpio = "/" + slug.strip("/")
-        if request.url.query:
-            limpio += "?" + request.url.query
-        return RedirectResponse(url=limpio, status_code=307)
+        limpio = sin_barra_final(
+            slug, lambda s: db.query(models.Link.id).filter(models.Link.slug == s).first() is not None)
+        if limpio is None:
+            raise HTTPException(status_code=404, detail="Enlace no encontrado")
+        destino = "/" + limpio + ("?" + request.url.query if request.url.query else "")
+        return RedirectResponse(url=destino, status_code=307)
 
     link = db.query(models.Link).filter(
         models.Link.slug == slug,

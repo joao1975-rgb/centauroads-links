@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .database import get_db
+from .slugs import sin_barra_final
 
 router = APIRouter()
 templates = Jinja2Templates(directory=os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates"))
@@ -162,9 +163,12 @@ async def enlace_con_click_id(
     fbclid: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
-    if slug.endswith("/"):  # /c/abc/ siempre llegó a /c/abc: se conserva (sin base, sin clic)
-        limpio = "/c/" + slug.strip("/")
-        return RedirectResponse(url=limpio + ("?" + request.url.query if request.url.query else ""),
+    if slug.endswith("/"):  # /c/abc/ siempre llegó a /c/abc: se conserva (sin clic)
+        limpio = sin_barra_final(
+            slug, lambda s: db.query(models.Link.id).filter(models.Link.slug == s).first() is not None)
+        if limpio is None:
+            raise HTTPException(status_code=404, detail="Enlace no encontrado")
+        return RedirectResponse(url="/c/" + limpio + ("?" + request.url.query if request.url.query else ""),
                                 status_code=307)
     _enlace_activo(db, slug)
     ir = f"/c/{quote(slug, safe='/')}/ir"

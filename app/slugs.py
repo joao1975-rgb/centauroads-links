@@ -48,3 +48,18 @@ def valida_slug(slug: str, reservados: frozenset) -> Optional[str]:
     if tramos[-1] in ULTIMO_TRAMO_RESERVADO:
         return f"El slug no puede terminar en «{tramos[-1]}»: esa palabra la usa el sistema."
     return None
+
+
+def sin_barra_final(slug: str, existe) -> Optional[str]:
+    """Con barra final (`abc/`), el slug al que se redirige; None si no hay a dónde.
+
+    Solo vale lo que tiene forma de slug o ya existe en la base: así una barra invertida
+    (`\sitio-ajeno/`, que el navegador lee como //sitio-ajeno) nunca llega a la cabecera Location.
+    `existe(slug) -> bool` consulta la base.
+    """
+    limpio = slug.strip("/")
+    if not limpio or "\\" in limpio:
+        return None
+    if SLUG_RE.match(limpio) or existe(limpio):
+        return limpio
+    return None

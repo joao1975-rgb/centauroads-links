@@ -142,8 +142,8 @@ def test_barra_final_sigue_llegando(cliente, admin):
 
 def test_barra_final_no_es_redireccion_abierta(cliente):
     r = cliente.get("/%2Fejemplo-ajeno.test/", follow_redirects=False)
-    assert r.status_code == 307
-    assert not r.headers["location"].startswith("//")
+    assert r.status_code == 404  # no tiene forma de slug ni existe: no se redirige a ninguna parte
+    assert not r.headers.get("location", "").startswith("//")
 
 
 def test_barra_codificada(cliente, admin):
@@ -276,3 +276,27 @@ def test_admin_escapa_el_slug_en_la_tabla(cliente):
     assert "copyLink('${l.slug}')" not in html
     assert 'href="/${l.slug}"' not in html
     assert "data-slug=" in html
+
+
+@pytest.mark.parametrize("ruta", ["/%5Cejemplo-ajeno.test/", "/%5C%5Cejemplo-ajeno.test/",
+                                  "/c/%5Cejemplo-ajeno.test/", "/a%20b/", "/c/a%20b/"])
+def test_barra_final_solo_redirige_slugs_validos(cliente, ruta):
+    """Una barra invertida al inicio se leería como //sitio-ajeno: con barra final solo se redirige
+    lo que tiene forma de slug; lo demás es 404."""
+    r = cliente.get(ruta, follow_redirects=False)
+    assert r.status_code == 404
+
+
+def test_barra_final_de_un_slug_antiguo_fuera_de_la_regla(cliente):
+    """Un enlace creado antes de la regla (p. ej. con mayúsculas) sigue llegando con barra final."""
+    from app.database import SessionLocal
+    db = SessionLocal()
+    try:
+        db.add(models.Link(slug="Antiguo_Slug", target_url="https://ejemplo.test/antiguo-fuera-regla",
+                           name="antiguo", category="general"))
+        db.commit()
+    finally:
+        db.close()
+    r = cliente.get("/Antiguo_Slug/", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/Antiguo_Slug"
+    assert cliente.get("/Antiguo_Slug", follow_redirects=False).status_code == 307
