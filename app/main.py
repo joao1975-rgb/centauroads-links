@@ -21,6 +21,7 @@ from .database import engine, get_db, Base, SessionLocal
 from . import models, schemas
 from .migracion import migrar
 from .auth import superadmin
+from .slugs import valida_slug, primeros_tramos_reservados
 
 # ---------------------------------------------------------------------------
 # Crear tablas y poner el esquema al día
@@ -288,6 +289,11 @@ async def create_link(
     db: Session = Depends(get_db),
 ):
 
+    # Validar el slug (forma y palabras reservadas) antes de consultar la base
+    problema = valida_slug(payload.slug, primeros_tramos_reservados(app))
+    if problema:
+        raise HTTPException(status_code=422, detail=problema)
+
     # Verificar slug único
     exists_slug = db.query(models.Link).filter(models.Link.slug == payload.slug).first()
     if exists_slug:
@@ -300,18 +306,6 @@ async def create_link(
             status_code=409, 
             detail=f"Prohibido: Este link ya fue acortado bajo el slug '/{exists_url.slug}'. Debes eliminarlo antes de crear uno nuevo."
         )
-
-    # Validar slug limpio
-    import re
-    if not re.match(r'^[a-z0-9]([a-z0-9\-]*[a-z0-9])?$', payload.slug):
-        raise HTTPException(
-            status_code=422,
-            detail="El slug solo puede contener letras minúsculas, números y guiones"
-        )
-
-    reserved = {"admin", "api", "static", "health", "favicon.ico"}
-    if payload.slug in reserved:
-        raise HTTPException(status_code=422, detail="Slug reservado por el sistema")
 
     link = models.Link(
         slug=payload.slug,
