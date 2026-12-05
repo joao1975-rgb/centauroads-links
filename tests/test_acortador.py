@@ -178,7 +178,7 @@ def test_las_rutas_del_acortador_siguen_todas_presentes():
     """
     rutas = {r.path for r in app_main.app.routes}
     esperadas = {
-        "/health", "/admin", "/", "/{slug}",
+        "/health", "/admin", "/", "/{slug:path}",
         "/api/links", "/api/links/{link_id}", "/api/links/{link_id}/stats",
         "/api/links/{slug}/deliver",
         "/api/superadmin/login", "/api/superadmin/change",

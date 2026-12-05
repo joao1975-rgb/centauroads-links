@@ -102,3 +102,69 @@ def test_slug_repetido_de_varios_tramos_da_409(cliente, admin):
 def test_mensaje_en_espanol(cliente, admin):
     detalle = _crear(cliente, admin, "a//b").json()["detail"]
     assert "slug" in detalle.lower()
+
+
+# --- Tarea 2: la redirección de siempre -----------------------------------------------
+
+def _clics_de(cliente, admin, slug):
+    fila = next(l for l in cliente.get("/api/links", headers=admin).json() if l["slug"] == slug)
+    return fila["click_count"]
+
+
+def test_varios_tramos_redirige(cliente, admin):
+    link = _crear_ok(cliente, admin, "clientes/redirige/propuesta")
+    r = cliente.get("/clientes/redirige/propuesta", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == link["target_url"]
+    assert _clics_de(cliente, admin, link["slug"]) == 1
+
+
+def test_un_tramo_igual_que_antes(cliente, admin):
+    link = _crear_ok(cliente, admin, "un-solo-tramo")
+    r = cliente.get("/un-solo-tramo", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == link["target_url"]
+    assert _clics_de(cliente, admin, "un-solo-tramo") == 1
+
+
+def test_barra_final_sigue_llegando(cliente, admin):
+    _crear_ok(cliente, admin, "con-barra-final")
+    r = cliente.get("/con-barra-final/?utm_source=ig", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"].endswith("/con-barra-final?utm_source=ig")
+    assert _clics_de(cliente, admin, "con-barra-final") == 0  # la redirección no cuenta
+    # seguir la redirección a mano: llega al destino y cuenta un solo clic
+    r2 = cliente.get(cliente.get("/con-barra-final/", follow_redirects=False).headers["location"],
+                     follow_redirects=False)
+    assert r2.status_code == 307 and r2.headers["location"].startswith("https://destino.test/")
+    assert _clics_de(cliente, admin, "con-barra-final") == 1
+
+
+def test_barra_final_no_es_redireccion_abierta(cliente):
+    r = cliente.get("/%2Fejemplo-ajeno.test/", follow_redirects=False)
+    assert r.status_code == 307
+    assert not r.headers["location"].startswith("//")
+
+
+def test_barra_codificada(cliente, admin):
+    link = _crear_ok(cliente, admin, "clientes/codificada/propuesta")
+    r = cliente.get("/clientes%2Fcodificada%2Fpropuesta", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == link["target_url"]
+
+
+def test_inexistente_404(cliente):
+    assert cliente.get("/no/existe/este/enlace", follow_redirects=False).status_code == 404
+
+
+def test_inactivo_404(cliente, admin):
+    link = _crear_ok(cliente, admin, "clientes/inactivo/propuesta")
+    assert cliente.put(f"/api/links/{link['id']}", headers=admin, json={"is_active": False}).status_code == 200
+    assert cliente.get("/clientes/inactivo/propuesta", follow_redirects=False).status_code == 404
+
+
+def test_rutas_del_sistema_intactas(cliente):
+    assert cliente.get("/health").status_code == 200
+    assert cliente.get("/admin").status_code == 200
+    assert cliente.get("/panel/entrar").status_code == 200
+    assert cliente.get("/static/click-id.js").status_code == 200

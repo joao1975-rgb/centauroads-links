@@ -440,9 +440,17 @@ async def index_page(request: Request):
 # ---------------------------------------------------------------------------
 # REDIRECT PÚBLICO — Catch-all (DEBE ser la ÚLTIMA ruta)
 # ---------------------------------------------------------------------------
-@app.get("/{slug}", response_class=RedirectResponse)
+@app.get("/{slug:path}", response_class=RedirectResponse)
 async def redirect_to_target(slug: str, request: Request, db: Session = Depends(get_db)):
-    """Redirige un slug corto a la URL destino (Canva, etc.)"""
+    """Redirige un slug corto (de uno o varios tramos) a la URL destino (Canva, etc.)"""
+
+    # Con `:path` la barra final llega dentro del slug. Antes `/abc/` daba 307 a `/abc`: se conserva,
+    # sin tocar la base ni contar clic. Una sola barra inicial para no abrir una redirección a otro sitio.
+    if slug.endswith("/"):
+        limpio = "/" + slug.strip("/")
+        if request.url.query:
+            limpio += "?" + request.url.query
+        return RedirectResponse(url=limpio, status_code=307)
 
     link = db.query(models.Link).filter(
         models.Link.slug == slug,
