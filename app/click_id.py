@@ -21,7 +21,7 @@ import re
 import time
 from datetime import datetime, timezone
 from typing import Optional
-from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlparse, urlunparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from . import models
 from .database import get_db
+from .slugs import sin_barra_final
 
 router = APIRouter()
 templates = Jinja2Templates(directory=os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates"))
@@ -115,29 +116,8 @@ def _enlace_activo(db: Session, slug: str) -> models.Link:
     return link
 
 
-@router.get("/c/{slug}", response_class=HTMLResponse, include_in_schema=False)
-async def enlace_con_click_id(
-    slug: str,
-    request: Request,
-    fbclid: Optional[str] = Query(None),
-    db: Session = Depends(get_db),
-):
-    _enlace_activo(db, slug)
-    ir = f"/c/{quote(slug, safe='')}/ir"
-    # Sin JavaScript no hay huella; con fbclid, el fbc sí se puede calcular aquí. Los parámetros de
-    # la llamada viajan enteros en `q` (el script hace lo mismo con location.search).
-    fbc = fbc_de(fbclid)
-    valores = {"click_id": fbc, "q": request.url.query}
-    sin_js = ir + "?" + urlencode({k: v for k, v in valores.items() if v}) if any(valores.values()) else ir
-
-    respuesta = templates.TemplateResponse(request, "click_id.html", {"ir": ir, "ir_sin_js": sin_js})
-    # Cada visita calcula sus propios valores: que ningún navegador ni proxy guarde la página.
-    respuesta.headers["Cache-Control"] = "no-store"
-    respuesta.headers["X-Robots-Tag"] = "noindex"
-    return respuesta
-
-
-@router.get("/c/{slug}/ir", include_in_schema=False)
+# `/ir` va ANTES que la página: con `:path`, /c/a/b/ir se leería como el slug «a/b/ir».
+@router.get("/c/{slug:path}/ir", include_in_schema=False)
 async def ir_al_destino(
     slug: str,
     request: Request,
@@ -152,7 +132,7 @@ async def ir_al_destino(
     # Aquí la cabecera Referer es la propia página /c/<slug>; la procedencia real (Instagram, un
     # anuncio…) la vio esa página y la manda el script en `ref`. Sin ella, no hay procedencia.
     referer = request.headers.get("referer", "")
-    if urlparse(referer).path == f"/c/{slug}":
+    if unquote(urlparse(referer).path) == f"/c/{slug}":
         referer = (ref or "")[:1000]
 
     # El clic cuenta igual que en /{slug} (mismas estadísticas, mismo panel) y además guarda los dos.
@@ -171,6 +151,35 @@ async def ir_al_destino(
     # `q` = los parámetros con los que se llamó a /c/<slug> (utm_*, fbclid…): se reenvían al destino.
     destino = destino_final(link.target_url, parametros_a_reenviar(q), cid, huella)
     respuesta = RedirectResponse(url=destino, status_code=307)
+    respuesta.headers["Cache-Control"] = "no-store"
+    respuesta.headers["X-Robots-Tag"] = "noindex"
+    return respuesta
+
+
+@router.get("/c/{slug:path}", response_class=HTMLResponse, include_in_schema=False)
+async def enlace_con_click_id(
+    slug: str,
+    request: Request,
+    fbclid: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+):
+    if slug.endswith("/"):  # /c/abc/ siempre llegó a /c/abc: se conserva (sin clic)
+        limpio = sin_barra_final(
+            slug, lambda s: db.query(models.Link.id).filter(models.Link.slug == s).first() is not None)
+        if limpio is None:
+            raise HTTPException(status_code=404, detail="Enlace no encontrado")
+        return RedirectResponse(url="/c/" + limpio + ("?" + request.url.query if request.url.query else ""),
+                                status_code=307)
+    _enlace_activo(db, slug)
+    ir = f"/c/{quote(slug, safe='/')}/ir"
+    # Sin JavaScript no hay huella; con fbclid, el fbc sí se puede calcular aquí. Los parámetros de
+    # la llamada viajan enteros en `q` (el script hace lo mismo con location.search).
+    fbc = fbc_de(fbclid)
+    valores = {"click_id": fbc, "q": request.url.query}
+    sin_js = ir + "?" + urlencode({k: v for k, v in valores.items() if v}) if any(valores.values()) else ir
+
+    respuesta = templates.TemplateResponse(request, "click_id.html", {"ir": ir, "ir_sin_js": sin_js})
+    # Cada visita calcula sus propios valores: que ningún navegador ni proxy guarde la página.
     respuesta.headers["Cache-Control"] = "no-store"
     respuesta.headers["X-Robots-Tag"] = "noindex"
     return respuesta

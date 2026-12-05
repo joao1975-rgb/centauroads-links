@@ -173,6 +173,12 @@
             margin-top: 0.15rem;
         }
 
+        .slug-help {
+            font-size: 0.72rem;
+            color: var(--text-dim);
+            margin-top: 0.2rem;
+        }
+
         .btn-create {
             background: linear-gradient(135deg, var(--purple), var(--orange));
             color: white;
@@ -474,8 +480,9 @@
             </div>
             <div class="form-group">
                 <label>Slug personalizado (la ruta corta)</label>
-                <input type="text" id="fSlug" placeholder="propuesta-fifa-2026"
+                <input type="text" id="fSlug" placeholder="clientes/colgate/propuesta"
                        oninput="updatePreview()">
+                <div class="slug-help">Puedes usar / para rutas: clientes/colgate/propuesta</div>
                 <div class="slug-preview" id="slugPreview">
                     https://centaurads.…/
                 </div>
@@ -636,7 +643,7 @@ function checkDuplicateUrl() {
     const dup = links.find(l => l.target_url === url);
     if (dup) {
         document.getElementById('dupWarning').style.display = 'flex';
-        document.getElementById('dupSlugLink').href = '/' + dup.slug;
+        document.getElementById('dupSlugLink').href = '/' + encodeURI(dup.slug);
         document.getElementById('dupSlugLink').textContent = '/' + dup.slug;
         document.getElementById('dupSlugLink').style.color = '#FFB366';
         activeDuplicateId = dup.id;
@@ -844,7 +851,7 @@ function renderTable() {
         return `
         <tr class="${urlCounts[l.target_url] > 1 ? 'duplicate-row' : ''}">
             <td class="slug-cell">
-                <a href="/${l.slug}" target="_blank">/${l.slug}</a>
+                <a href="/${escAttr(encodeURI(l.slug))}" target="_blank">/${esc(l.slug)}</a>
             </td>
             <td>${esc(l.name)}</td>
             <td><span class="badge cat">${icon} ${esc(l.category)}</span></td>
@@ -860,7 +867,7 @@ function renderTable() {
             <td style="color:var(--text-dim); font-size:0.78rem; white-space:nowrap;">${date}</td>
             <td>
                 <div class="actions">
-                    <button class="btn-sm copy" onclick="copyLink('${l.slug}')" title="Copiar URL corto">📋</button>
+                    <button class="btn-sm copy" data-slug="${escAttr(l.slug)}" onclick="copyLink(this.dataset.slug)" title="Copiar URL corto">📋</button>
                     <button class="btn-sm" onclick='openEditModal(${JSON.stringify(l).replace(/'/g, "&#39;")})' title="Editar">✏️</button>
                     <button class="btn-sm" style="color: #FFB366;" onclick="showStats(${l.id})" title="Estadísticas de Audiencia">📊</button>
                     <button class="btn-sm danger" onclick="deleteLink(${l.id}, '${esc(l.name)}')" title="Eliminar">🗑️</button>
@@ -888,6 +895,11 @@ function showToast(msg, type = 'success') {
     t.textContent = msg;
     t.className = `toast ${type} show`;
     setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+// Para valores dentro de atributos entre comillas (href, data-*): esc() no toca las comillas.
+function escAttr(str) {
+    return esc(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function esc(str) {

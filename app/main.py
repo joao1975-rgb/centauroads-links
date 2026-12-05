@@ -21,6 +21,7 @@ from .database import engine, get_db, Base, SessionLocal
 from . import models, schemas
 from .migracion import migrar
 from .auth import superadmin
+from .slugs import valida_slug, primeros_tramos_reservados, sin_barra_final
 
 # ---------------------------------------------------------------------------
 # Crear tablas y poner el esquema al día
@@ -288,6 +289,11 @@ async def create_link(
     db: Session = Depends(get_db),
 ):
 
+    # Validar el slug (forma y palabras reservadas) antes de consultar la base
+    problema = valida_slug(payload.slug, primeros_tramos_reservados(app))
+    if problema:
+        raise HTTPException(status_code=422, detail=problema)
+
     # Verificar slug único
     exists_slug = db.query(models.Link).filter(models.Link.slug == payload.slug).first()
     if exists_slug:
@@ -300,18 +306,6 @@ async def create_link(
             status_code=409, 
             detail=f"Prohibido: Este link ya fue acortado bajo el slug '/{exists_url.slug}'. Debes eliminarlo antes de crear uno nuevo."
         )
-
-    # Validar slug limpio
-    import re
-    if not re.match(r'^[a-z0-9]([a-z0-9\-]*[a-z0-9])?$', payload.slug):
-        raise HTTPException(
-            status_code=422,
-            detail="El slug solo puede contener letras minúsculas, números y guiones"
-        )
-
-    reserved = {"admin", "api", "static", "health", "favicon.ico"}
-    if payload.slug in reserved:
-        raise HTTPException(status_code=422, detail="Slug reservado por el sistema")
 
     link = models.Link(
         slug=payload.slug,
@@ -406,8 +400,8 @@ async def link_stats(
         ],
     )
 
-@app.post("/api/links/{slug}/deliver")
-@app.get("/api/links/{slug}/deliver")
+@app.post("/api/links/{slug:path}/deliver")
+@app.get("/api/links/{slug:path}/deliver")
 async def register_delivery(
     slug: str,
     request: Request,
@@ -446,9 +440,19 @@ async def index_page(request: Request):
 # ---------------------------------------------------------------------------
 # REDIRECT PÚBLICO — Catch-all (DEBE ser la ÚLTIMA ruta)
 # ---------------------------------------------------------------------------
-@app.get("/{slug}", response_class=RedirectResponse)
+@app.get("/{slug:path}", response_class=RedirectResponse)
 async def redirect_to_target(slug: str, request: Request, db: Session = Depends(get_db)):
-    """Redirige un slug corto a la URL destino (Canva, etc.)"""
+    """Redirige un slug corto (de uno o varios tramos) a la URL destino (Canva, etc.)"""
+
+    # Con `:path` la barra final llega dentro del slug. Antes `/abc/` daba 307 a `/abc`: se conserva,
+    # sin tocar la base ni contar clic. Una sola barra inicial para no abrir una redirección a otro sitio.
+    if slug.endswith("/"):
+        limpio = sin_barra_final(
+            slug, lambda s: db.query(models.Link.id).filter(models.Link.slug == s).first() is not None)
+        if limpio is None:
+            raise HTTPException(status_code=404, detail="Enlace no encontrado")
+        destino = "/" + limpio + ("?" + request.url.query if request.url.query else "")
+        return RedirectResponse(url=destino, status_code=307)
 
     link = db.query(models.Link).filter(
         models.Link.slug == slug,
